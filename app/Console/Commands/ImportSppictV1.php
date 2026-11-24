@@ -11,7 +11,8 @@ use RuntimeException;
  * BP2 (Bank Projek): import data SPPICT v1 ke v2. Jalankan --dry-run dahulu dan semak laporan.
  *
  *   php artisan sppict:import-v1 --dry-run
- *   php artisan sppict:import-v1
+ *   php artisan sppict:import-v1            (meminta pengesahan sandaran)
+ *   php artisan sppict:import-v1 --force    (tanpa soalan; selepas sandaran disahkan)
  *
  * Sumber: sambungan `sppict_v1` (lalai pangkalan data sppict_v1_staging). Jadual padanan: database/data/sppict-v1.
  * Laporan disimpan dalam storage/app/private/import-v1/.
@@ -21,7 +22,8 @@ class ImportSppictV1 extends Command
     protected $signature = 'sppict:import-v1
         {--dry-run : Semak dan simulasi import tanpa menyimpan data}
         {--mappings= : Folder jadual padanan (lalai database/data/sppict-v1)}
-        {--connection=sppict_v1 : Sambungan pangkalan data SPPICT v1}';
+        {--connection=sppict_v1 : Sambungan pangkalan data SPPICT v1}
+        {--force : Langkau soalan pengesahan (gunakan hanya selepas sandaran dibuat)}';
 
     protected $description = 'Import permohonan dan kemajuan projek SPPICT v1 ke Bank Projek v2';
 
@@ -30,7 +32,7 @@ class ImportSppictV1 extends Command
         $dryRun = (bool) $this->option('dry-run');
         $importer = new SppictV1Importer($this->option('mappings') ?: database_path('data/sppict-v1'), $this->option('connection'));
 
-        if (! $dryRun && ! $this->confirm('Import SEBENAR akan menulis data SPPICT v1 ke pangkalan data v2. Sandaran telah dibuat?', false)) {
+        if (! $dryRun && ! $this->option('force') && ! $this->confirm('Import SEBENAR akan menulis data SPPICT v1 ke pangkalan data v2. Sandaran telah dibuat?', false)) {
             $this->warn('Dibatalkan.');
 
             return self::FAILURE;
