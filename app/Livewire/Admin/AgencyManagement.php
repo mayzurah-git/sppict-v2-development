@@ -5,17 +5,12 @@ namespace App\Livewire\Admin;
 use Livewire\Component;
 use Livewire\WithPagination;
 use App\Models\Agency;
+use App\Models\AgencyCategory;
+use Illuminate\Validation\Rule;
 
 class AgencyManagement extends Component
 {
     use WithPagination;
-
-    public const CATEGORY_OPTIONS = [
-        'SUK' => 'Bahagian / Unit PSUKNS',
-        'PBT' => 'Pihak Berkuasa Tempatan (PBT)',
-        'DISTRICT_OFFICE' => 'Pejabat Daerah dan Tanah (PDT)',
-        'STATE_DEPT' => 'Jabatan Negeri',
-    ];
 
     public string $search = '';
     public bool $showModal = false;
@@ -24,7 +19,7 @@ class AgencyManagement extends Component
     // Form Properties
     public string $name = '';
     public string $code = '';
-    public string $category = 'SUK';
+    public string $category = '';
 
     public function mount(): void
     {
@@ -36,8 +31,33 @@ class AgencyManagement extends Component
         return [
             'name' => 'required|string|max:255',
             'code' => 'required|string|max:50|unique:agencies,code,' . $this->agencyId,
-            'category' => 'required|string|in:' . implode(',', array_keys(self::CATEGORY_OPTIONS)),
+            'category' => ['required', 'string', Rule::in(array_keys($this->categoryOptions()))],
         ];
+    }
+
+    protected function validationAttributes(): array
+    {
+        return ['category' => 'Kategori Agensi'];
+    }
+
+    /**
+     * Pilihan kategori (tetapan Superadmin): kategori aktif ikut susunan. Semasa kemas kini, kategori semasa agensi
+     * dikekalkan dalam senarai walaupun telah dinyahaktifkan (peraturan c: agensi sedia ada kekal dalam kategorinya).
+     *
+     * @return array<string, string> kod => nama
+     */
+    public function categoryOptions(): array
+    {
+        $current = $this->agencyId ? Agency::withTrashed()->whereKey($this->agencyId)->value('category') : null;
+
+        return AgencyCategory::query()
+            ->where(fn ($query) => $query->where('is_active', true)->when($current, fn ($q) => $q->orWhere('code', $current)))
+            ->ordered()
+            ->get()
+            ->mapWithKeys(fn (AgencyCategory $category) => [
+                $category->code => $category->name . ($category->is_active ? '' : ' (Tidak Aktif)'),
+            ])
+            ->all();
     }
 
     public function openModal(?int $id = null)
@@ -50,14 +70,13 @@ class AgencyManagement extends Component
             $agency = Agency::findOrFail($id);
             $this->name = $agency->name;
             $this->code = $agency->code;
-            // Rekod lama menggunakan nilai "Agensi Negeri". Ia bukan lagi kod
-            // kategori yang sah, jadi pengguna perlu memilih kategori baharu.
-            $this->category = array_key_exists($agency->category, self::CATEGORY_OPTIONS)
+            // Rekod lama (contoh "Agensi Negeri") tiada dalam tetapan kategori, jadi pengguna perlu memilih semula.
+            $this->category = array_key_exists((string) $agency->category, $this->categoryOptions())
                 ? $agency->category
                 : '';
         } else {
             $this->reset(['name', 'code']);
-            $this->category = 'SUK';
+            $this->category = (string) array_key_first($this->categoryOptions());
         }
 
         $this->showModal = true;
@@ -98,13 +117,15 @@ class AgencyManagement extends Component
 
     public function render()
     {
-        $agencies = Agency::where('name', 'like', '%' . $this->search . '%')
-            ->orWhere('code', 'like', '%' . $this->search . '%')
+        $agencies = Agency::with('agencyCategory')
+            ->where(fn ($query) => $query->where('name', 'like', '%' . $this->search . '%')
+                ->orWhere('code', 'like', '%' . $this->search . '%'))
             ->latest()
             ->paginate(10);
 
         return view('livewire.admin.agency-management', [
-            'agencies' => $agencies
+            'agencies' => $agencies,
+            'categoryOptions' => $this->showModal ? $this->categoryOptions() : [],
         ])->layout('layouts.app');
     }
 

@@ -72,6 +72,7 @@ class UserModuleIntegrationTest extends TestCase
         'admin_positions' => '/admin/positions',
         'admin_grades' => '/admin/grades',
         'admin_schemes' => '/admin/service-schemes',
+        'admin_agency_categories' => '/admin/agency-categories',
         'admin_audit' => '/admin/audit-logs',
         'agencies' => '/admin/agencies',
         'us_register' => '/urus-setia/pengguna/daftar',
@@ -98,22 +99,22 @@ class UserModuleIntegrationTest extends TestCase
             )],
             'pengguna_biasa' => ['pengguna_biasa', null, [
                 'dashboard' => 200, 'profile' => 200, 'app_create' => 200,
-                'admin_users' => 403, 'admin_positions' => 403, 'admin_grades' => 403, 'admin_schemes' => 403, 'admin_audit' => 403,
+                'admin_users' => 403, 'admin_positions' => 403, 'admin_grades' => 403, 'admin_schemes' => 403, 'admin_agency_categories' => 403, 'admin_audit' => 403,
                 'agencies' => 403, 'us_register' => 403, 'us_requests' => 403, 'us_users' => 403, 'meetings' => 403, 'change_password' => 'dashboard',
             ]],
             'pentadbir_urus_setia' => ['pentadbir_urus_setia', null, [
                 'dashboard' => 200, 'profile' => 200, 'app_create' => 200,
-                'admin_users' => 403, 'admin_positions' => 403, 'admin_grades' => 403, 'admin_schemes' => 403, 'admin_audit' => 403,
+                'admin_users' => 403, 'admin_positions' => 403, 'admin_grades' => 403, 'admin_schemes' => 403, 'admin_agency_categories' => 403, 'admin_audit' => 403,
                 'agencies' => 200, 'us_register' => 200, 'us_requests' => 200, 'us_users' => 200, 'meetings' => 200, 'change_password' => 'dashboard',
             ]],
             'pengurusan' => ['pengurusan', null, [
                 'dashboard' => 200, 'profile' => 200, 'app_create' => 403,
-                'admin_users' => 403, 'admin_positions' => 403, 'admin_grades' => 403, 'admin_schemes' => 403, 'admin_audit' => 403,
+                'admin_users' => 403, 'admin_positions' => 403, 'admin_grades' => 403, 'admin_schemes' => 403, 'admin_agency_categories' => 403, 'admin_audit' => 403,
                 'agencies' => 403, 'us_register' => 403, 'us_requests' => 403, 'us_users' => 403, 'meetings' => 403, 'change_password' => 'dashboard',
             ]],
             'superadmin' => ['superadmin', null, [
                 'dashboard' => 200, 'profile' => 200, 'app_create' => 403,
-                'admin_users' => 200, 'admin_positions' => 200, 'admin_grades' => 200, 'admin_schemes' => 200, 'admin_audit' => 200,
+                'admin_users' => 200, 'admin_positions' => 200, 'admin_grades' => 200, 'admin_schemes' => 200, 'admin_agency_categories' => 200, 'admin_audit' => 200,
                 'agencies' => 403, 'us_register' => 403, 'us_requests' => 403, 'us_users' => 403, 'meetings' => 403, 'change_password' => 'dashboard',
             ]],
         ];

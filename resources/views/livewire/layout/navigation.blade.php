@@ -59,6 +59,7 @@ new class extends Component
         $menu[] = ['label' => 'Jawatan', 'href' => route('admin.positions'), 'active' => request()->routeIs('admin.positions')];
         $menu[] = ['label' => 'Skim Perkhidmatan', 'href' => route('admin.service-schemes'), 'active' => request()->routeIs('admin.service-schemes')];
         $menu[] = ['label' => 'Gred Jawatan', 'href' => route('admin.grades'), 'active' => request()->routeIs('admin.grades')];
+        $menu[] = ['label' => 'Kategori Agensi', 'href' => route('admin.agency-categories'), 'active' => request()->routeIs('admin.agency-categories')];
         $menu[] = ['label' => 'Log Audit', 'href' => route('admin.audit-logs'), 'active' => request()->routeIs('admin.audit-logs')];
     }
 

@@ -11,6 +11,7 @@ use App\Livewire\Admin\AgencyManagement;
 use App\Livewire\Admin\UserManagement;
 use App\Livewire\Admin\AuditLog;
 use App\Livewire\Admin\ServiceSchemeManagement;
+use App\Livewire\Admin\AgencyCategoryManagement;
 use App\Livewire\Admin\GradeManagement;
 use App\Livewire\Admin\PositionManagement;
 use App\Http\Controllers\MeetingMinutesController;
@@ -125,6 +126,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed'])->group(fun
         ->name('meetings.minutes');
 
     Route::get('/admin/service-schemes', ServiceSchemeManagement::class)->middleware('role:superadmin')->name('admin.service-schemes');
+    Route::get('/admin/agency-categories', AgencyCategoryManagement::class)->middleware('role:superadmin')->name('admin.agency-categories');
 
     Route::get('/admin/grades', GradeManagement::class)->middleware('role:superadmin')->name('admin.grades');
 

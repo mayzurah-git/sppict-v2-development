@@ -79,7 +79,7 @@ class ProjectList extends Component
             ->orderBy('id')
             ->get();
 
-        $agencies = $allAgencies ? Agency::orderBy('code')->get(['id', 'code', 'name']) : collect();
+        $agencies = $allAgencies ? Agency::orderBy('name')->get(['id', 'name']) : collect();
 
         return view('livewire.projects.project-list', compact('projects', 'awaiting', 'agencies', 'allAgencies'));
     }

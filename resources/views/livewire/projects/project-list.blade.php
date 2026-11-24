@@ -41,7 +41,7 @@
             <select id="penapis-agensi" wire:model.live="agency" class="w-full md:max-w-xs text-xs border-slate-200 rounded-xl shadow-sm focus:border-indigo-700 focus:ring-indigo-700/20">
                 <option value="">Semua Jabatan/Agensi</option>
                 @foreach ($agencies as $option)
-                    <option value="{{ $option->id }}">{{ $option->code }} – {{ $option->name }}</option>
+                    <option value="{{ $option->id }}">{{ $option->name }}</option>
                 @endforeach
             </select>
         @endif

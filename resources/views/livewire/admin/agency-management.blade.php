@@ -35,7 +35,7 @@
                         <tr class="hover:bg-slate-50/80 transition">
                             <td class="p-3.5 font-bold text-blue-600">{{ $agency->code }}</td>
                             <td class="p-3.5 font-semibold text-slate-800">{{ $agency->name }}</td>
-                            <td class="p-3.5 text-slate-500"><span class="bg-slate-100 px-2.5 py-1 rounded-md text-[11px] font-medium">{{ $agency->category ?? 'SUK' }}</span></td>
+                            <td class="p-3.5 text-slate-500"><span class="bg-slate-100 px-2.5 py-1 rounded-md text-[11px] font-medium">{{ $agency->agencyCategory?->name ?? ($agency->category ?: 'Tidak dinyatakan') }}</span></td>
                             <td class="p-3.5 text-center">
                                 <button wire:click="openModal({{ $agency->id }})" class="px-3 py-1 bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 rounded-lg font-bold text-xs transition">
                                     ✏️ Edit
@@ -71,7 +71,7 @@
 
                     <x-form.select label="Kategori Agensi" wire:model="category" required>
                         <option value="" disabled>Pilih kategori agensi</option>
-                        @foreach (\App\Livewire\Admin\AgencyManagement::CATEGORY_OPTIONS as $value => $label)
+                        @foreach ($categoryOptions as $value => $label)
                             <option value="{{ $value }}">{{ $label }}</option>
                         @endforeach
                     </x-form.select>
