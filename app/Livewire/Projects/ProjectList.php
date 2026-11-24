@@ -5,6 +5,7 @@ namespace App\Livewire\Projects;
 use App\Enums\ProjectStatus;
 use App\Models\Agency;
 use App\Models\Application;
+use App\Models\ApplicationOfficer;
 use App\Models\Project;
 use App\Services\ProjectQueryService;
 use Illuminate\Database\Eloquent\Builder;
@@ -70,6 +71,8 @@ class ProjectList extends Component
         // Permohonan Lulus JTICT yang belum mempunyai rekod pemantauan (termasuk projek dipadam).
         $awaiting = Application::approvedByJtict()
             ->with(['agency:id,code,name', 'latestJtictDecision'])
+            // BP3: rekod SPPICT v1 tanpa pegawai berakaun v2 dilabel "Menunggu Pegawai v2"
+            ->withExists(['officers as has_v2_officer' => fn (Builder $q) => $q->whereNull('ended_at')->whereNotNull('user_id')])
             ->whereNotIn('id', Project::withTrashed()->whereNotNull('application_id')->select('application_id'))
             ->when(! $allAgencies, fn (Builder $q) => $q->where('agency_id', $user->agency_id ?? 0))
             ->when($allAgencies && $agencyId, fn (Builder $q) => $q->where('agency_id', $agencyId))
@@ -81,6 +84,18 @@ class ProjectList extends Component
 
         $agencies = $allAgencies ? Agency::orderBy('name')->get(['id', 'name']) : collect();
 
-        return view('livewire.projects.project-list', compact('projects', 'awaiting', 'agencies', 'allAgencies'));
+        // BP3 (BP0 §F.1): projek SPPICT v1 yang masih berjalan tanpa Pegawai Utama / Kedua berakaun v2.
+        $legacyActive = $projects->getCollection()
+            ->filter(fn (Project $project) => $project->isLegacy() && ! $project->isReadOnly() && $project->application_id !== null);
+        $withV2Officer = $legacyActive->isEmpty() ? [] : ApplicationOfficer::query()
+            ->whereIn('application_id', $legacyActive->pluck('application_id'))
+            ->whereNull('ended_at')
+            ->whereNotNull('user_id')
+            ->pluck('application_id')
+            ->all();
+        $awaitingOfficer = $legacyActive->reject(fn (Project $project) => in_array($project->application_id, $withV2Officer, true))
+            ->pluck('id')->all();
+
+        return view('livewire.projects.project-list', compact('projects', 'awaiting', 'agencies', 'allAgencies', 'awaitingOfficer'));
     }
 }

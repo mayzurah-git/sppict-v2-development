@@ -326,8 +326,37 @@ class ShowProject extends Component
             ->flatMap(fn ($phase) => $phase->activities)
             ->mapWithKeys(fn ($activity) => [$activity->uuid => $activity->target_date?->toDateString() ?? ''])
             ->all();
-        $this->justification = '';
+        // BP3 (BP0 §F.3): jadual pertama bagi projek SPPICT v1 yang masih berjalan.
+        $this->justification = $this->legacyScheduleIncomplete ? 'Melengkapkan jadual projek SPPICT v1 dalam SPPICT v2.' : '';
         $this->showScheduleModal = true;
+    }
+
+    /**
+     * BP3 (BP0 §F): projek SPPICT v1 yang masih berjalan dan jadualnya belum lengkap (tiada Tarikh Mula / Tamat
+     * atau aktiviti tanpa tarikh sasaran). Sehingga lengkap, kemajuan dirancang tidak dikira ("Tiada data rancangan").
+     */
+    #[Computed]
+    public function legacyScheduleIncomplete(): bool
+    {
+        $project = $this->project;
+
+        return $project->isLegacy()
+            && ! $project->isReadOnly()
+            && ($project->planned_start_date === null
+                || $project->planned_end_date === null
+                || $project->phases->flatMap(fn ($phase) => $phase->activities)->contains(fn ($activity) => $activity->target_date === null));
+    }
+
+    /** BP3 (BP0 §F.1): projek SPPICT v1 yang masih berjalan tanpa Pegawai Utama / Kedua berakaun v2. */
+    #[Computed]
+    public function awaitingV2Officer(): bool
+    {
+        $project = $this->project;
+
+        return $project->isLegacy()
+            && ! $project->isReadOnly()
+            && $project->application !== null
+            && $project->application->officers()->whereNull('ended_at')->whereNotNull('user_id')->doesntExist();
     }
 
     public function saveSchedule(ProjectMonitoringService $service): void

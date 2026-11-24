@@ -67,13 +67,20 @@
                     <tbody class="divide-y divide-slate-100">
                         @foreach ($awaiting as $app)
                             <tr wire:key="belum-{{ $app->id }}" class="hover:bg-slate-50 transition">
-                                <td class="p-3 font-bold whitespace-nowrap tabular-nums">{{ $app->reference_number }}</td>
+                                <td class="p-3 font-bold whitespace-nowrap tabular-nums">
+                                    {{ $app->reference_number }}
+                                    @if ($app->isLegacy())
+                                        <span class="block mt-0.5 w-fit px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700">SPPICT v1</span>
+                                    @endif
+                                </td>
                                 <td class="p-3 font-semibold text-slate-900 max-w-xs"><span class="block break-words">{{ $app->title }}</span></td>
                                 <td class="p-3 text-slate-600" title="{{ $app->agency?->name }}">{{ $app->agency?->code ?? '-' }}</td>
                                 <td class="p-3 whitespace-nowrap tabular-nums">{{ $app->latestJtictDecision?->decision_date?->format('d/m/Y') ?? '-' }}</td>
                                 <td class="p-3 text-right whitespace-nowrap">
                                     @can('start', [\App\Models\Project::class, $app])
                                         <a href="{{ route('projects.start', $app->uuid) }}" class="inline-flex items-center min-h-8 px-3 bg-sky-700 hover:bg-sky-800 text-white text-[12px] font-bold rounded-lg transition">Mulakan Pemantauan</a>
+                                    @elseif ($app->isLegacy() && ! $app->has_v2_officer)
+                                        <a href="{{ route('application.view', $app->uuid) }}" class="text-[11px] font-bold text-amber-800 hover:underline">Menunggu Pegawai v2</a>
                                     @else
                                         <span class="text-[11px] text-slate-500">Menunggu pegawai projek</span>
                                     @endcan
@@ -110,7 +117,12 @@
                 <tbody class="divide-y divide-slate-100">
                     @forelse ($projects as $project)
                         <tr wire:key="projek-{{ $project->id }}" class="hover:bg-slate-50 transition">
-                            <td class="p-3 font-bold whitespace-nowrap tabular-nums">{{ $project->application?->reference_number ?? $project->legacy_reference ?? '-' }}</td>
+                            <td class="p-3 font-bold whitespace-nowrap tabular-nums">
+                                {{ $project->application?->reference_number ?? $project->legacy_reference ?? '-' }}
+                                @if ($project->isLegacy())
+                                    <span class="block mt-0.5 w-fit px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700">SPPICT v1</span>
+                                @endif
+                            </td>
                             <td class="p-3 font-semibold text-slate-900 max-w-xs"><span class="block break-words">{{ $project->application?->title ?? '-' }}</span></td>
                             <td class="p-3 text-slate-600" title="{{ $project->agency?->name }}">{{ $project->agency?->code ?? '-' }}</td>
                             <td class="p-3 text-slate-600">{{ $project->progressTemplate ? 'Templat ' . $project->progressTemplate->code : '-' }}</td>
@@ -137,6 +149,9 @@
                                 <span class="inline-flex px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 text-slate-700">{{ $project->status->label() }}</span>
                                 @if ($project->isAwaitingJpict())
                                     <span class="inline-flex mt-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 ring-1 ring-amber-200">Menunggu JPICT</span>
+                                @endif
+                                @if (in_array($project->id, $awaitingOfficer, true))
+                                    <span class="inline-flex mt-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 ring-1 ring-amber-200">Menunggu Pegawai v2</span>
                                 @endif
                             </td>
                             <td class="p-3 text-right whitespace-nowrap">

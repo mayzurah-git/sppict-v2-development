@@ -376,7 +376,8 @@ class PreJtictDecisionTest extends TestCase
             ->all();
         $this->assertEqualsCanonicalizing(
             ['preJtictDecisions', 'preJtictAmendmentDecision', 'preJtictEarliestDate', 'openPreJtictModal', 'closePreJtictModal', 'submitPreJtictDecision',
-                'preJtictAcceptanceBlocker', 'submitJtictDecision', 'decisionHistory' /* PP4.3B: paparan sejarah, baca sahaja */],
+                'preJtictAcceptanceBlocker', 'submitJtictDecision', 'decisionHistory' /* PP4.3B: paparan sejarah, baca sahaja */,
+                'legacyDecisionHistory' /* BP3: sejarah keputusan SPPICT v1, baca sahaja */],
             $actions
         );
 

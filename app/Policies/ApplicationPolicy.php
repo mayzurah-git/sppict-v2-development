@@ -44,10 +44,12 @@ class ApplicationPolicy
      */
     public function view(User $user, Application $application): bool
     {
-        return $user->id === $application->applicant_id
+        return ($application->applicant_id !== null && $user->id === $application->applicant_id)
             || $user->hasRole('pentadbir_urus_setia')
             || $this->inSameAgency($user, $application)
-            || $application->isActiveOfficer($user);
+            || $application->isActiveOfficer($user)
+            // BP3 (BP0 §H.3): Pengurusan membaca semua rekod Bank Projek (SPPICT v1)
+            || ($application->isLegacy() && $user->hasRole('pengurusan') && ! $user->hasRole('superadmin'));
     }
 
     /**

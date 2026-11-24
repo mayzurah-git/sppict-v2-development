@@ -4,6 +4,9 @@
         <div>
             <div class="flex items-center space-x-2">
                 <span class="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-md">{{ $application->reference_number }}</span>
+                @if ($application->isLegacy())
+                    <span class="text-xs font-bold text-violet-800 bg-violet-50 ring-1 ring-violet-200 px-2.5 py-1 rounded-md">SPPICT v1</span>
+                @endif
                 <x-application-status-badge :status="$application->status" :label="$application->statusDisplayLabel()" />
                 <span class="text-xs text-slate-400">• Dihantar pada {{ $application->created_at ? $application->created_at->format('d/m/Y h:i A') : '-' }}</span>
                 @if ($application->jtictMeeting)
@@ -14,14 +17,50 @@
             {{-- PP3: agensi permohonan dan pengguna yang mendaftar rekod (applicant_id) dipaparkan berasingan --}}
             <dl class="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-xs">
                 <div class="flex gap-1"><dt class="text-slate-400">Jabatan/Agensi:</dt><dd class="font-semibold text-slate-700">{{ $application->agency ? $application->agency->name . ' (' . $application->agency->code . ')' : '-' }}</dd></div>
-                <div class="flex gap-1"><dt class="text-slate-400">Didaftarkan oleh:</dt><dd class="font-semibold text-slate-700">{{ $application->applicant?->name ?? '-' }}</dd></div>
+                <div class="flex gap-1"><dt class="text-slate-400">Didaftarkan oleh:</dt><dd class="font-semibold text-slate-700">{{ $application->applicant?->name ?? ($application->isLegacy() ? 'SPPICT v1' : '-') }}</dd></div>
                 <div class="flex gap-1"><dt class="text-slate-400">Pegawai Utama:</dt><dd class="font-semibold text-slate-700">{{ $this->officerHistory->whereNull('ended_at')->first(fn ($officer) => $officer->role === \App\Enums\OfficerRole::Primary)?->name ?? '-' }}</dd></div>
             </dl>
         </div>
-        <a href="{{ url('/dashboard') }}" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">
-            ← Kembali ke Dashboard
-        </a>
+        @if ($application->isLegacy())
+            <a href="{{ route('bank-projects.index') }}" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">
+                ← Kembali ke Bank Projek
+            </a>
+        @else
+            <a href="{{ url('/dashboard') }}" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">
+                ← Kembali ke Dashboard
+            </a>
+        @endif
     </div>
+
+    {{-- BP3: maklumat rekod SPPICT v1 (Bank Projek). Rekod baca sahaja; dokumen v1 tidak dipindahkan (BP-3). --}}
+    @if ($application->isLegacy())
+        <div class="p-4 bg-violet-50 border border-violet-200 text-violet-950 text-xs rounded-xl space-y-2">
+            <p><span class="font-bold">Rekod SPPICT v1.</span> Permohonan ini dipindahkan daripada SPPICT v1 ke Bank Projek dan dipaparkan untuk rujukan sahaja.</p>
+            <dl class="flex flex-wrap gap-x-5 gap-y-1">
+                <div class="flex gap-1"><dt class="text-violet-700">Tahun:</dt><dd class="font-semibold">{{ $application->legacy_year ?? '-' }}</dd></div>
+                <div class="flex gap-1"><dt class="text-violet-700">Mesyuarat:</dt><dd class="font-semibold">{{ $application->legacy_meeting ?? '-' }}{{ $application->legacy_meeting_date ? ' (' . $application->legacy_meeting_date->format('d/m/Y') . ')' : '' }}</dd></div>
+                <div class="flex gap-1"><dt class="text-violet-700">Sumber Peruntukan:</dt><dd class="font-semibold">{{ $application->legacy_funding_source ?? '-' }}</dd></div>
+                @if ($application->legacy_outcome === \App\Models\Application::LEGACY_OUTCOME_CANCELLED)
+                    <div class="flex gap-1"><dt class="text-violet-700">Keputusan Akhir:</dt><dd class="font-semibold">Dibatalkan (v1)</dd></div>
+                @elseif ($application->legacy_outcome === \App\Models\Application::LEGACY_OUTCOME_NO_DECISION)
+                    <div class="flex gap-1"><dt class="text-violet-700">Keputusan Akhir:</dt><dd class="font-semibold">Tiada Keputusan</dd></div>
+                @endif
+            </dl>
+        </div>
+    @endif
+
+    {{-- BP3 (BP0 §F): rekod v1 Lulus tanpa Pegawai Utama berakaun v2. Urus Setia melantik melalui Kemaskini Pegawai. --}}
+    @if ($application->isApprovedByJtict() && $this->awaitingV2Officer && (! $application->project || $application->project->status === \App\Enums\ProjectStatus::InProgress))
+        <div class="p-4 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl">
+            <p><span class="font-bold">Menunggu Pegawai v2.</span> Pegawai dalam rekod ini belum mempunyai akaun SPPICT v2.
+                @if (auth()->user()->can('manageOfficers', $application))
+                    Lantik Pegawai Utama melalui butang "Kemaskini Pegawai" di bahagian Pegawai Bertanggungjawab supaya pemantauan projek dapat {{ $application->project ? 'diteruskan' : 'dimulakan' }}.
+                @else
+                    Urus Setia akan melantik Pegawai Utama v2 supaya pemantauan projek dapat {{ $application->project ? 'diteruskan' : 'dimulakan' }}.
+                @endif
+            </p>
+        </div>
+    @endif
 
     <!-- PP2: Semakan Kelengkapan -->
     @if (session()->has('review_message'))
@@ -199,7 +238,7 @@
                 </div>
                 <div>
                     <p class="text-[11px] text-slate-400">Anggaran Kos Siling</p>
-                    <p class="text-xs font-bold text-slate-800">RM {{ number_format($application->ceiling_cost ?? 0, 2) }}</p>
+                    <p class="text-xs font-bold text-slate-800">{{ $application->ceiling_cost === null && $application->isLegacy() ? '-' : 'RM ' . number_format($application->ceiling_cost ?? 0, 2) }}</p>
                 </div>
                 <div>
                     <p class="text-[11px] text-slate-400">Anggaran Kos Projek</p>
@@ -211,7 +250,7 @@
                 </div>
                 <div>
                     <p class="text-[11px] text-slate-400">Tempoh Pelaksanaan</p>
-                    <p class="text-xs font-bold text-slate-800">{{ $application->expected_duration_months }} Bulan</p>
+                    <p class="text-xs font-bold text-slate-800">{{ $application->expected_duration_months ? $application->expected_duration_months . ' Bulan' : '-' }}</p>
                 </div>
             </div>
         </div>
@@ -280,7 +319,7 @@
                     </a>
                 </div>
             @empty
-                <p class="text-xs text-slate-400">Tiada dokumen dimuat naik.</p>
+                <p class="text-xs text-slate-400">{{ $application->isLegacy() ? 'Dokumen SPPICT v1 tidak dipindahkan. Hubungi Urus Setia jika dokumen diperlukan.' : 'Tiada dokumen dimuat naik.' }}</p>
             @endforelse
         </div>
 
@@ -301,7 +340,11 @@
                         @endif
                     </div>
                     @if ($officer)
-                        <p class="font-bold text-slate-800">{{ $officer->name }}</p>
+                        <p class="font-bold text-slate-800">{{ $officer->name }}
+                            @if ($officer->user_id === null && $application->isLegacy())
+                                <span class="ml-1 px-1.5 py-0.5 bg-violet-50 text-violet-800 ring-1 ring-violet-200 font-bold rounded text-[10px]">{{ $officer->handover_remarks ?: 'SPPICT v1' }}</span>
+                            @endif
+                        </p>
                         <p class="text-slate-500">{{ $officer->position }}{{ $officer->grade ? " ({$officer->grade})" : '' }}</p>
                         <p class="text-slate-500">📧 {{ $officer->email ?: '-' }} | 📞 {{ $officer->phone ?: '-' }}</p>
                         @if ($officer->started_at)
@@ -426,7 +469,7 @@
                             @if ($record->meeting)
                                 <div class="flex gap-1"><dt>Mesyuarat:</dt><dd class="text-slate-700">{{ $record->meeting->label() }} ({{ $record->meeting->meeting_date->format('d/m/Y') }})</dd></div>
                             @endif
-                            <div class="flex gap-1"><dt>Direkodkan oleh:</dt><dd class="text-slate-700">{{ $showDeciderNames && $record->decidedBy ? $record->decidedBy->name : 'Urus Setia' }}</dd></div>
+                            <div class="flex gap-1"><dt>Direkodkan oleh:</dt><dd class="text-slate-700">{{ $record->decided_by === null && $application->isLegacy() ? 'SPPICT v1' : ($showDeciderNames && $record->decidedBy ? $record->decidedBy->name : 'Urus Setia') }}</dd></div>
                             @if ($showDeciderNames)
                                 <div class="flex gap-1"><dt>Masa rekod:</dt><dd class="text-slate-700">{{ $record->created_at->format('d/m/Y h:i A') }}</dd></div>
                             @endif
@@ -439,6 +482,29 @@
     @endif
 
     {{-- PP4.2: modal rekod keputusan Pra JTICT --}}
+    {{-- BP3: sejarah keputusan SPPICT v1 seperti asal (legacy_application_decisions; termasuk "Batal"). --}}
+    @if ($this->legacyDecisionHistory->isNotEmpty())
+        <div class="bg-white p-6 rounded-2xl shadow-sm border border-violet-100 space-y-3">
+            <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider border-b pb-2">Sejarah Keputusan SPPICT v1</h3>
+            <ol class="space-y-3">
+                @foreach ($this->legacyDecisionHistory as $legacy)
+                    <li wire:key="legacy-decision-{{ $legacy->id }}" class="text-xs p-3 rounded-xl {{ $loop->last ? 'bg-violet-50/60 border border-violet-100' : 'border border-transparent' }}">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="px-2 py-0.5 font-bold rounded-full text-[10px] bg-violet-100 text-violet-900">{{ $legacy->stage }}</span>
+                            <span class="font-bold text-slate-800">{{ $legacy->status }}</span>
+                            @if ($legacy->cancelled_flag)
+                                <span class="px-2 py-0.5 bg-slate-200 text-slate-700 font-bold rounded-full text-[10px]">Batal</span>
+                            @endif
+                            <span class="text-slate-600">Tarikh keputusan: {{ $legacy->decision_date?->format('d/m/Y') ?? '-' }}</span>
+                            <span class="text-slate-400">• Direkodkan oleh: SPPICT v1</span>
+                        </div>
+                        <p class="mt-1 {{ $legacy->remarks ? 'text-slate-700 whitespace-pre-line' : 'text-slate-400 italic' }}">{{ $legacy->remarks ?: 'Tiada ulasan.' }}</p>
+                    </li>
+                @endforeach
+            </ol>
+        </div>
+    @endif
+
     @if ($showPreJtictModal)
         @php($choice = \App\Enums\ApplicationDecision::tryFrom($preJtictDecision))
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm">

@@ -92,6 +92,12 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed'])->group(fun
         Route::get('/{projectUuid}/dokumen/{attachmentUuid}', ProjectAttachmentController::class)->name('attachments.show');
     });
 
+    // BP3: Bank Projek (rekod SPPICT v1, baca sahaja). Akses ikut ProjectPolicy@viewAny; Superadmin tiada akses.
+    Route::middleware('not-role:superadmin')->prefix('bank-projek')->name('bank-projects.')->group(function () {
+        Route::get('/', \App\Livewire\BankProjects\BankProjectList::class)->middleware('can:viewAny,' . \App\Models\Project::class)->name('index');
+        Route::get('/eksport.xlsx', \App\Http\Controllers\BankProjectExportController::class)->name('export');
+    });
+
     Route::get('/admin/agencies', AgencyManagement::class)->middleware('role:pentadbir_urus_setia')->name('admin.agencies');
 
     // Pengurusan Mesyuarat: Urus Setia sahaja (superadmin tidak dibenarkan walaupun memegang semua permission).

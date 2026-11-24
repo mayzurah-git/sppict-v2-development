@@ -25,6 +25,9 @@ class ProjectStatistics extends Component
 
     public string $year = '';
 
+    /** BP3 (BP0 §I): penapis sumber '', 'V1' atau 'V2' (lalai: Semua). */
+    public string $source = '';
+
     /** (d) Ukuran carta agensi: 'cost' atau 'count'. */
     public string $measure = 'cost';
 
@@ -50,6 +53,12 @@ class ProjectStatistics extends Component
     public function setYear(string $year): void
     {
         $this->year = ctype_digit($year) ? $year : '';
+    }
+
+    public function setSource(string $source): void
+    {
+        $this->source = array_key_exists($source, DashboardStatisticsService::SOURCES) ? $source : '';
+        $this->year = '';
     }
 
     public function setMeasure(string $measure): void
@@ -83,6 +92,7 @@ class ProjectStatistics extends Component
     {
         Gate::authorize('viewStatistics', Project::class);
 
+        $statistics->forSource(array_key_exists($this->source, DashboardStatisticsService::SOURCES) ? $this->source : '');
         $year = ctype_digit($this->year) ? (int) $this->year : null;
         $agencySummary = $statistics->projectSummaryByAgency();
         $lateProjects = $statistics->lateProjects();

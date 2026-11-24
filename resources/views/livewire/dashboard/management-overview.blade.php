@@ -43,7 +43,16 @@
             @endif
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
-            <div role="group" aria-label="Penapis tahun" class="flex p-[3px] rounded-xl bg-slate-200/80">
+            {{-- BP3 (BP0 §I): penapis sumber rekod (lalai: Semua) --}}
+            <div role="group" aria-label="Penapis sumber" class="flex p-[3px] rounded-xl bg-slate-200/80">
+                @foreach (\App\Services\DashboardStatisticsService::SOURCES as $value => $label)
+                    <button type="button" wire:click="setSource('{{ $value }}')" aria-pressed="{{ $source === $value ? 'true' : 'false' }}"
+                        @class(['min-h-9 px-3.5 rounded-[9px] text-[13px] font-extrabold transition focus:outline-none focus-visible:ring-2', $theme['focus'],
+                            'bg-white text-slate-900 shadow-sm' => $source === $value,
+                            'text-slate-600 hover:text-slate-900' => $source !== $value])>{{ $label }}</button>
+                @endforeach
+            </div>
+            <div role="group" aria-label="Penapis tahun" class="flex flex-wrap p-[3px] rounded-xl bg-slate-200/80">
                 @foreach (['' => 'Semua tahun'] + collect($years)->mapWithKeys(fn ($y) => [(string) $y => (string) $y])->all() as $value => $label)
                     <button type="button" wire:click="setYear('{{ $value }}')" aria-pressed="{{ (string) $year === (string) $value ? 'true' : 'false' }}"
                         @class(['min-h-9 px-3.5 rounded-[9px] text-[13px] font-extrabold transition focus:outline-none focus-visible:ring-2', $theme['focus'],

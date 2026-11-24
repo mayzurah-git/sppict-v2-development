@@ -22,6 +22,12 @@ new class extends Component
         ['label' => 'Papan Pemuka', 'href' => route('dashboard'), 'active' => request()->routeIs('dashboard')],
     ];
 
+    // SP2 + BP3: Pemantauan Projek dan Bank Projek (rekod SPPICT v1) dalam satu dropdown.
+    $projectMenu = [
+        ['label' => 'Pemantauan Projek', 'hint' => 'Projek Lulus JTICT dan kemajuannya', 'href' => route('projects.index')],
+        ['label' => 'Bank Projek', 'hint' => 'Rekod permohonan dan projek SPPICT v1', 'href' => route('bank-projects.index')],
+    ];
+
     // Urus Setia: menu dikumpulkan supaya bar menu kekal satu baris.
     if ($user->hasRole('pentadbir_urus_setia')) {
         $menu[] = ['label' => 'Permohonan', 'active' => request()->routeIs('pre-jtict.*', 'jtict.*') || request()->is('application/new'), 'children' => [
@@ -30,7 +36,7 @@ new class extends Component
             ['label' => 'Keputusan JTICT', 'href' => route('jtict.index')], // PP4.3A
             ...($user->can('create', \App\Models\Application::class) ? [null, ['label' => 'Permohonan Baharu', 'href' => url('/application/new')]] : []),
         ]];
-        $menu[] = ['label' => 'Projek', 'href' => route('projects.index'), 'active' => request()->routeIs('projects.*')]; // SP2
+        $menu[] = ['label' => 'Projek', 'active' => request()->routeIs('projects.*', 'bank-projects.*'), 'children' => $projectMenu]; // SP2, BP3
         $menu[] = ['label' => 'Mesyuarat', 'active' => request()->routeIs('meetings.*'), 'children' => [
             ['label' => 'Senarai Mesyuarat', 'href' => route('meetings.index')],
             ['label' => 'Daftar Mesyuarat', 'href' => route('meetings.create')],
@@ -70,12 +76,12 @@ new class extends Component
             ['label' => 'Senarai Permohonan', 'hint' => 'Semua permohonan anda, termasuk draf', 'href' => route('applications.index')],
             ...($user->can('create', \App\Models\Application::class) ? [['label' => 'Permohonan Baru', 'hint' => 'Daftar permohonan projek ICT baharu', 'href' => route('application.create')]] : []),
         ]];
-        $menu[] = ['label' => 'Kemajuan Projek', 'href' => route('projects.index'), 'active' => request()->routeIs('projects.*')]; // SP2
+        $menu[] = ['label' => 'Kemajuan Projek', 'active' => request()->routeIs('projects.*', 'bank-projects.*'), 'children' => $projectMenu]; // SP2, BP3
     }
 
     // SP2 (I.9): Pengurusan melihat maklumat projek secara baca sahaja.
     if ($user->hasRole('pengurusan') && ! $user->hasAnyRole(['superadmin', 'pentadbir_urus_setia', 'pengguna_biasa'])) {
-        $menu[] = ['label' => 'Projek', 'href' => route('projects.index'), 'active' => request()->routeIs('projects.*')];
+        $menu[] = ['label' => 'Projek', 'active' => request()->routeIs('projects.*', 'bank-projects.*'), 'children' => $projectMenu];
     }
 
     $roleLabels = [

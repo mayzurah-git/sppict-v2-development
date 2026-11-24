@@ -185,6 +185,23 @@ class ViewApplication extends Component
             ->get();
     }
 
+    /** BP3: sejarah keputusan SPPICT v1 seperti asal (termasuk "Batal"), baca sahaja. */
+    #[Computed]
+    public function legacyDecisionHistory(): Collection
+    {
+        return $this->application->isLegacy() ? $this->application->legacyDecisions()->get() : new Collection();
+    }
+
+    /**
+     * BP3 (BP0 §F): rekod v1 yang belum mempunyai Pegawai Utama berakaun v2 ("Menunggu Pegawai v2").
+     */
+    #[Computed]
+    public function awaitingV2Officer(): bool
+    {
+        return $this->application->isLegacy()
+            && ! $this->officerHistory->whereNull('ended_at')->contains(fn ($officer) => $officer->user_id !== null);
+    }
+
     /**
      * PP4.3B: sejarah keputusan permohonan (Pra JTICT dan Mesyuarat JTICT) daripada application_decisions,
      * mengikut kronologi tarikh keputusan (terdahulu dahulu). Baca sahaja; kebenaran paparan = `view`.

@@ -91,6 +91,18 @@ class Application extends Model implements Auditable
     public function scopeNeedsOfficerReassignment(Builder $query): Builder
     {
         return $query->where('status', '!=', ApplicationStatus::Draft->value)
+            // BP3 (BP0 §F.1): rekod SPPICT v1 hanya disenaraikan jika Lulus dan masih aktif (belum dipantau, atau
+            // projek Dalam Pelaksanaan / Menunggu Pengesahan Penutupan). Rekod sejarah / selesai / tidak lulus tidak.
+            ->where(fn (Builder $q) => $q
+                ->where('source', '!=', \App\Enums\ProjectSource::V1->value)
+                ->orWhere(fn (Builder $legacy) => $legacy
+                    ->approvedByJtict()
+                    ->where(fn (Builder $p) => $p
+                        ->whereDoesntHave('project')
+                        ->orWhereHas('project', fn (Builder $project) => $project->whereIn('status', [
+                            \App\Enums\ProjectStatus::InProgress->value,
+                            \App\Enums\ProjectStatus::PendingClosure->value,
+                        ])))))
             ->whereDoesntHave('officers', function (Builder $officer) {
                 $officer->active()
                     ->role(OfficerRole::Primary)

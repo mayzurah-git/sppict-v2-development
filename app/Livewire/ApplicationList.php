@@ -71,6 +71,8 @@ class ApplicationList extends Component
             ->with(['applicationCategoryMaster', 'agency:id,code,name'])
             ->when($isUrusSetia, function ($query) use ($urusSetiaStatus, $user) {
                 $query->where('status', $urusSetiaStatus->value)
+                    // BP3: rekod SPPICT v1 dipaparkan dalam Bank Projek, bukan senarai permohonan v2
+                    ->where('source', '!=', \App\Enums\ProjectSource::V1->value)
                     ->when($urusSetiaStatus === ApplicationStatus::Draft, fn ($drafts) => $drafts->where('applicant_id', $user->id))
                     // PP4.2A: label status terperinci (statusDisplayLabel) tanpa pertanyaan tambahan setiap baris
                     ->with(['latestPreJtictDecision', 'latestJtictDecision'])

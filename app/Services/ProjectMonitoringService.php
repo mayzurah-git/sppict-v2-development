@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\ProjectStatus;
 use App\Enums\ScheduleField;
 use App\Models\Application;
+use App\Models\ProcurementType;
 use App\Models\ProgressTemplate;
 use App\Models\Project;
 use App\Models\ProjectPhase;
@@ -52,12 +53,28 @@ class ProjectMonitoringService
                 throw new AuthorizationException('Pemantauan projek ini tidak boleh dimulakan atau telah dimulakan.');
             }
 
-            $template = ProgressTemplate::activeFor($locked->procurement_type_id)?->load('activities');
+            // BP3 (BP-17): permohonan SPPICT v1 tanpa Jenis Perolehan (tiada rekod kemajuan v1) — pegawai memilih
+            // Jenis Perolehan semasa memulakan pemantauan; pilihan disimpan pada permohonan.
+            $procurementTypeId = $locked->procurement_type_id;
+            $chosenType = null;
+            if ($procurementTypeId === null && $locked->isLegacy()) {
+                $chosenType = ProcurementType::active()->find((int) ($input['procurement_type_id'] ?? 0));
+                if ($chosenType === null) {
+                    throw ValidationException::withMessages(['procurement_type_id' => 'Sila pilih Jenis Perolehan projek.']);
+                }
+                $procurementTypeId = $chosenType->id;
+            }
+
+            $template = ProgressTemplate::activeFor($procurementTypeId)?->load('activities');
 
             if ($template === null || $template->activities->isEmpty()) {
                 throw ValidationException::withMessages([
-                    'template' => 'Tiada templat pemberat aktif bagi Jenis Perolehan permohonan ini. Sila hubungi Urus Setia.',
+                    $chosenType ? 'procurement_type_id' : 'template' => 'Tiada templat pemberat aktif bagi Jenis Perolehan permohonan ini. Sila hubungi Urus Setia.',
                 ]);
+            }
+
+            if ($chosenType) {
+                $locked->forceFill(['procurement_type_id' => $chosenType->id, 'procurement_type' => $chosenType->name])->save();
             }
 
             $start = $this->date($input['planned_start_date'] ?? null);
@@ -175,6 +192,15 @@ class ProjectMonitoringService
                 $value = array_key_exists($activity->uuid, $targets) ? $targets[$activity->uuid] : $activity->target_date?->toDateString();
                 $date = $this->date($value);
                 $key = "activities.{$activity->uuid}";
+
+                // BP3 (BP0 §F.3): projek SPPICT v1 — aktiviti yang telah siap tanpa tarikh sasaran menggunakan
+                // tarikh siap v1 sebagai tarikh sasaran, dan tidak tertakluk kepada tempoh projek (contoh aktiviti
+                // perolehan sebelum tarikh SST).
+                if ($date === null && $locked->isLegacy() && $activity->is_completed && $activity->actual_completion_date) {
+                    $newTargets[$activity->id] = $activity->actual_completion_date->copy()->startOfDay();
+
+                    continue;
+                }
 
                 if ($date === null) {
                     $errors[$key] = "Tarikh sasaran bagi \"{$activity->name}\" wajib diisi.";

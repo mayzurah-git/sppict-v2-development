@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ApplicationDecision;
 use App\Enums\ApplicationStatus;
+use App\Enums\ProjectSource;
 use App\Enums\ProjectStatus;
 use App\Models\Agency;
 use App\Models\Application;
@@ -39,7 +40,23 @@ class DashboardStatisticsService
     /** Status projek aktif (dalam pemantauan). */
     public const ACTIVE_STATUSES = [ProjectStatus::InProgress, ProjectStatus::PendingClosure];
 
+    /** BP3 (BP0 §I): penapis sumber rekod. */
+    public const SOURCES = ['' => 'Semua', 'V1' => 'SPPICT v1', 'V2' => 'SPPICT v2'];
+
     private ?Collection $applications = null;
+
+    private ?ProjectSource $source = null;
+
+    /**
+     * BP3: hadkan statistik kepada satu sumber (SPPICT v1 / v2); null = semua (lalai).
+     */
+    public function forSource(?string $source): static
+    {
+        $this->source = ProjectSource::tryFrom((string) $source);
+        $this->applications = null;
+
+        return $this;
+    }
 
     /**
      * Permohonan yang telah dihantar (bukan Draf, tidak dipadam), dengan tahun dan keputusan.
@@ -50,6 +67,7 @@ class DashboardStatisticsService
     {
         return $this->applications ??= Application::query()
             ->where('status', '!=', ApplicationStatus::Draft->value)
+            ->when($this->source, fn ($query, ProjectSource $source) => $query->where('source', $source->value))
             ->with('latestJtictDecision')
             ->get(['id', 'reference_number', 'agency_id', 'application_category', 'status', 'total_cost', 'estimated_cost', 'created_at', 'source', 'legacy_year', 'legacy_outcome'])
             ->map(fn (Application $application) => [
@@ -125,7 +143,7 @@ class DashboardStatisticsService
      */
     public function projectsByStatus(): array
     {
-        $projects = Project::query()->get(['id', 'status', 'variance_percent']);
+        $projects = $this->projects()->get(['id', 'status', 'variance_percent']);
 
         $statuses = [];
         foreach (ProjectStatus::cases() as $status) {
@@ -150,7 +168,7 @@ class DashboardStatisticsService
     {
         $agencies = Agency::withTrashed()->get(['id', 'code', 'name'])->keyBy('id');
 
-        return Project::query()
+        return $this->projects()
             ->where('status', '!=', ProjectStatus::Historical->value)
             ->get(['id', 'agency_id', 'status', 'actual_progress_percent', 'variance_percent'])
             ->groupBy('agency_id')
@@ -179,7 +197,7 @@ class DashboardStatisticsService
      */
     public function lateProjects(int $limit = 50): Collection
     {
-        return Project::query()
+        return $this->projects()
             ->whereIn('status', array_map(fn (ProjectStatus $status) => $status->value, self::ACTIVE_STATUSES))
             ->whereNotNull('variance_percent')
             ->where('variance_percent', '<', 0)
@@ -219,6 +237,11 @@ class DashboardStatisticsService
             ApplicationDecision::Review => 'review',
             default => $application->status === ApplicationStatus::Closed->value ? 'rejected' : 'in_process',
         };
+    }
+
+    private function projects(): \Illuminate\Database\Eloquent\Builder
+    {
+        return Project::query()->when($this->source, fn ($query, ProjectSource $source) => $query->where('source', $source->value));
     }
 
     private function forYear(?int $year): Collection
