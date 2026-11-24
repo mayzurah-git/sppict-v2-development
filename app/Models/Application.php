@@ -333,7 +333,32 @@ class Application extends Model implements Auditable
         'sst_rate' => 'decimal:2',
         'sst_amount' => 'decimal:2',
         'total_cost' => 'decimal:2',
+        // BP2: data SPPICT v1 (kolum legacy_* sengaja tiada dalam $fillable; diisi oleh pengimport sahaja).
+        'legacy_year' => 'integer',
+        'legacy_meeting_date' => 'date',
     ];
+
+    /** BP2: nilai legacy_outcome. */
+    public const LEGACY_OUTCOME_CANCELLED = 'CANCELLED';   // "Dibatalkan (v1)" (BP-11)
+
+    public const LEGACY_OUTCOME_NO_DECISION = 'NO_DECISION';
+
+    /** BP2: permohonan yang diimport daripada SPPICT v1 (Bank Projek). */
+    public function isLegacy(): bool
+    {
+        return $this->source === \App\Enums\ProjectSource::V1->value;
+    }
+
+    public function scopeLegacy(Builder $query): Builder
+    {
+        return $query->where('source', \App\Enums\ProjectSource::V1->value);
+    }
+
+    /** BP2: sejarah keputusan SPPICT v1 seperti asal (termasuk "Batal"). */
+    public function legacyDecisions()
+    {
+        return $this->hasMany(LegacyApplicationDecision::class)->orderBy('sequence');
+    }
 
     // --- RELATIONSHIPS ---
 

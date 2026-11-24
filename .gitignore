@@ -27,3 +27,5 @@ Homestead.yaml
 Thumbs.db
 # Database backups
 /*.sql
+# Bank Projek: fail rujukan dan salinan pangkalan data SPPICT v1 (mengandungi data peribadi; BP-9)
+/docs/rujukan-v1/

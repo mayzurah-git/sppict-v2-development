@@ -31,6 +31,9 @@ class DashboardStatisticsService
         'not_approved' => 'Tidak Lulus',
         'review' => 'Kaji Semula',
         'rejected' => 'Ditolak (Pra JTICT)',
+        // BP2 (Bank Projek): rekod SPPICT v1
+        'cancelled' => 'Batal',              // "Dibatalkan (v1)" (BP-11)
+        'no_decision' => 'Tiada Keputusan',  // v1 tanpa keputusan
     ];
 
     /** Status projek aktif (dalam pemantauan). */
@@ -48,7 +51,7 @@ class DashboardStatisticsService
         return $this->applications ??= Application::query()
             ->where('status', '!=', ApplicationStatus::Draft->value)
             ->with('latestJtictDecision')
-            ->get(['id', 'reference_number', 'agency_id', 'application_category', 'status', 'total_cost', 'estimated_cost', 'created_at'])
+            ->get(['id', 'reference_number', 'agency_id', 'application_category', 'status', 'total_cost', 'estimated_cost', 'created_at', 'source', 'legacy_year', 'legacy_outcome'])
             ->map(fn (Application $application) => [
                 'year' => $this->submissionYear($application),
                 'agency_id' => $application->agency_id,
@@ -188,6 +191,11 @@ class DashboardStatisticsService
 
     public function submissionYear(Application $application): int
     {
+        // BP2 (BP-10): rekod SPPICT v1 menggunakan Tahun Mesyuarat JTICT.
+        if ($application->isLegacy() && $application->legacy_year) {
+            return (int) $application->legacy_year;
+        }
+
         if (preg_match('#^SPPICT/(\d{4})/\d+$#', (string) $application->reference_number, $match)) {
             return (int) $match[1];
         }
@@ -197,6 +205,14 @@ class DashboardStatisticsService
 
     public function outcome(Application $application): string
     {
+        // BP2: hasil SPPICT v1 tanpa keputusan v2 (Dibatalkan / Tiada Keputusan).
+        if ($application->legacy_outcome === Application::LEGACY_OUTCOME_CANCELLED) {
+            return 'cancelled';
+        }
+        if ($application->legacy_outcome === Application::LEGACY_OUTCOME_NO_DECISION) {
+            return 'no_decision';
+        }
+
         return match ($application->latestJtictDecision?->decision) {
             ApplicationDecision::Approved => 'approved',
             ApplicationDecision::NotApproved => 'not_approved',

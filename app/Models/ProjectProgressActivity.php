@@ -29,6 +29,7 @@ class ProjectProgressActivity extends Model implements Auditable
         'target_date',
         'is_completed',
         'actual_completion_date',
+        'completion_date_estimated',   // BP2 (BP-7): tarikh siap v1 ialah anggaran (tarikh rekod dicipta)
         'completed_by',
         'completed_at',
     ];
@@ -39,6 +40,7 @@ class ProjectProgressActivity extends Model implements Auditable
         'requires_document' => 'boolean',
         'target_date' => 'date',
         'is_completed' => 'boolean',
+        'completion_date_estimated' => 'boolean',
         'actual_completion_date' => 'date',
         'completed_at' => 'datetime',
     ];

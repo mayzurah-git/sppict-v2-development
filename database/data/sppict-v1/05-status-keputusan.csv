@@ -1,0 +1,6 @@
+﻿id_status_v1,status_v1,keputusan_v2_cadangan,catatan
+1,Setuju,"APPROVED (Lulus)","Peringkat 1 = JTICTNS; peringkat 2 = JPICTNS (tarikh diisi ke Kelulusan JPICT projek)"
+2,"Tidak Setuju","NOT_APPROVED (Tidak Lulus)","Tiada rekod dalam data"
+3,"Kaji Semula","REVIEW (Kaji Semula)",
+4,Batal,"PERLU KEPUTUSAN (BP-11)","Biasanya selepas Setuju atau Kaji Semula (tanda id_batal = 4)"
+0,-,"Tiada keputusan","1 rekod"

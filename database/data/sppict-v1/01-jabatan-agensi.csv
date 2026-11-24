@@ -1,0 +1,43 @@
+﻿id_jabatan_v1,jabatan_v1,kategori_v1,permohonan_dihantar,kod_agensi_v2_cadangan,nama_agensi_v2,skor_padanan,"status (PADAN / SEMAK / TIADA)"
+1,"Bahagian Teknologi Maklumat","Pejabat Setiausaha Kerajaan Negeri Sembilan",25,BTM,"Bahagian Teknologi Maklumat",100,PADAN
+2,"Pejabat Kewangan dan Perbendaharaan Negeri, Negeri Sembilan","Jabatan Negeri",4,,,68,TIADA
+3,"Jabatan Mufti Kerajaan Negeri Sembilan","Jabatan Negeri",2,JKRNS,"Jabatan Kerja Raya Negeri Sembilan",83,SEMAK
+4,"Jabatan Kehakiman Syariah Negeri Sembilan","Jabatan Negeri",3,JKRNS,"Jabatan Kerja Raya Negeri Sembilan",80,SEMAK
+5,"Pejabat Pengarah Tanah dan Galian Negeri Sembilan","Jabatan Negeri",15,JPS,"Jabatan Pengairan dan Saliran Negeri Sembilan",85,SEMAK
+6,"Jabatan Hal Ehwal Agama Islam Negeri Sembilan","Jabatan Negeri",5,JHEAINS,"Jabatan Hal Ehwal Agama Islam Negeri Sembilan",100,PADAN
+7,"Jabatan Kerja Raya Negeri Sembilan","Jabatan Negeri",6,JKRNS,"Jabatan Kerja Raya Negeri Sembilan",100,PADAN
+8,"Jabatan Pengairan dan Saliran Negeri Sembilan","Jabatan Negeri",0,JPS,"Jabatan Pengairan dan Saliran Negeri Sembilan",100,PADAN
+9,"PLANMalaysia@Negeri Sembilan","Jabatan Negeri",3,JKRNS,"Jabatan Kerja Raya Negeri Sembilan",71,SEMAK
+10,"Jabatan Perhutanan Negeri Sembilan","Jabatan Negeri",4,JKRNS,"Jabatan Kerja Raya Negeri Sembilan",82,SEMAK
+11,"Jabatan Pertanian Negeri Sembilan","Jabatan Negeri",2,JKRNS,"Jabatan Kerja Raya Negeri Sembilan",84,SEMAK
+12,"Jabatan Perkhidmatan Veterinar Negeri Sembilan","Jabatan Negeri",3,JKRNS,"Jabatan Kerja Raya Negeri Sembilan",73,SEMAK
+13,"Pejabat Daerah dan Tanah Seremban","Pejabat Tanah dan Daerah",0,,,59,TIADA
+14,"Pejabat Daerah dan Tanah Tampin","Pejabat Tanah dan Daerah",0,,,47,TIADA
+15,"Pejabat Daerah dan Tanah Port Dickson","Pejabat Tanah dan Daerah",0,,,67,TIADA
+16,"Pejabat Daerah dan Tanah Kuala Pilah","Pejabat Tanah dan Daerah",0,,,52,TIADA
+17,"Pejabat Daerah dan Tanah Jempol","Pejabat Tanah dan Daerah",0,,,53,TIADA
+18,"Pejabat Daerah dan Tanah Jelebu","Pejabat Tanah dan Daerah",0,,,46,TIADA
+19,"Pejabat Daerah dan Tanah Rembau","Pejabat Tanah dan Daerah",0,,,58,TIADA
+20,"Pejabat Daerah Kecil dan Tanah Gemas","Pejabat Tanah dan Daerah",0,,,52,TIADA
+21,"Perbadanan Kemajuan Negeri, Negeri Sembilan","Badan Berkanun",0,,,66,TIADA
+22,"Yayasan Negeri Sembilan","Badan Berkanun",0,,,67,TIADA
+23,"Majlis Agama Islam Negeri Sembilan","Badan Berkanun",0,JHEAINS,"Jabatan Hal Ehwal Agama Islam Negeri Sembilan",76,SEMAK
+24,"Perbadanan Perpustakaan Awam Negeri, Negeri Sembilan","Badan Berkanun",1,,,63,TIADA
+25,"Lembaga Muzium Negeri Sembilan","Badan Berkanun",0,,,64,TIADA
+26,"Majlis Bandaraya Seremban","Pihak Berkuasa Tempatan",98,MBS,"Majlis Bandaraya Seremban",100,PADAN
+28,"Majlis Perbandaran Port Dickson","Pihak Berkuasa Tempatan",26,MPPD,"Majlis Perbandaran Port Dickson",100,PADAN
+29,"Majlis Daerah Tampin","Pihak Berkuasa Tempatan",0,,,59,TIADA
+30,"Majlis Daerah Kuala Pilah","Pihak Berkuasa Tempatan",3,,,50,TIADA
+31,"Majlis Perbandaran Jempol","Pihak Berkuasa Tempatan",4,MPPD,"Majlis Perbandaran Port Dickson",75,SEMAK
+32,"Majlis Daerah Jelebu","Pihak Berkuasa Tempatan",0,,,53,TIADA
+33,"Majlis Daerah Rembau","Pihak Berkuasa Tempatan",0,MBS,"Majlis Bandaraya Seremban",76,SEMAK
+34,"Lembaga Pelancongan Negeri Sembilan","Pejabat Setiausaha Kerajaan Negeri Sembilan",4,,,68,TIADA
+35,"Unit Perancang Ekonomi Negeri","Pejabat Setiausaha Kerajaan Negeri Sembilan",8,,,49,TIADA
+36,"Unit Majlis Mesyuarat Kerajaan Negeri, Bahagian Dewan Undangan Negeri","Pejabat Setiausaha Kerajaan Negeri Sembilan",4,,,67,TIADA
+37,"BAHAGIAN PERUMAHAN","Pejabat Setiausaha Kerajaan Negeri Sembilan",2,,,62,TIADA
+38,"PEJABAT MENTERI BESAR NEGERI SEMBILAN","Pejabat Setiausaha Kerajaan Negeri Sembilan",1,JKRNS,"Jabatan Kerja Raya Negeri Sembilan",73,SEMAK
+39,"BADAN KAWAL SELIA AIR","Pejabat Setiausaha Kerajaan Negeri Sembilan",2,,,47,TIADA
+41,"Jabatan Pendakwaan Syariah Negeri Sembilan","Jabatan Negeri",1,JPS,"Jabatan Pengairan dan Saliran Negeri Sembilan",80,SEMAK
+42,"UNIT PENGURUSAN BANGUNAN DAN ASET","Pejabat Setiausaha Kerajaan Negeri Sembilan",1,UPBA,"Unit Pengurusan Bangunan dan Aset, Bahagian Khidmat Pengurusan",70,SEMAK
+43,"BAHAGIAN KHIDMAT PENGURUSAN","Pejabat Setiausaha Kerajaan Negeri Sembilan",0,,,62,TIADA
+44,"BAHAGIAN PENGURUSAN SUMBER MANUSIA","Pejabat Setiausaha Kerajaan Negeri Sembilan",1,BPSM,"Bahagian Pengurusan Sumber Manusia",100,PADAN

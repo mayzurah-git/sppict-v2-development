@@ -1,0 +1,35 @@
+﻿id_indikator_v1,templat_v2,susunan_v1,indikator_v1,peratus_v1,peratus_v3_v1,digunakan,urutan_aktiviti_v2,aktiviti_v2,pemberat_v2,catatan
+1,A,101,"Penyediaan Dokumen Tender / Sebut Harga",5,5,62,1,"Penyediaan Dokumen Tender / Sebut Harga / Kelulusan",5,
+2,A,102,"Proses Perolehan",10,10,59,2,"Proses Perolehan",10,
+3,A,103,"Surat Setuju Terima (SST)",5,5,58,3,"Surat Setuju Terima (SST)",5,
+4,A,104,"Mesyuarat KickOff",10,10,58,4,"Mesyuarat Kickoff",10,
+5,A,105,Penghantaran,30,30,57,5,Penghantaran,30,
+6,A,106,"User Acceptance Test (UAT)",20,20,56,6,"User Acceptance Test (UAT)",20,
+7,A,107,"Final Acceptance Test (FAT)",15,15,56,7,"Final Acceptance Test (FAT)",15,
+8,A,108,"Akuan Siap Kerja",5,5,56,8,"Akuan Siap Kerja",5,
+9,B,201,"Penyediaan Dokumen Tender / Sebut Harga",5,5,55,1,"Penyediaan Dokumen Tender / Sebut Harga",5,
+10,B,202,"Proses Perolehan",10,10,53,2,"Proses Perolehan",10,
+11,B,203,"Surat Setuju Terima (SST)",5,5,51,3,"Surat Setuju Terima (SST)",5,
+12,B,204,"Mesyuarat KickOff",10,10,52,4,"Mesyuarat Kickoff",10,
+13,B,205,"Dokumen Kontrak Perjanjian",10,10,42,5,"Dokumen Kontrak",15,"Pemberat berbeza (v2 menggunakan pemberat templat v2)"
+14,B,206,Penghantaran,30,30,46,6,Penghantaran,30,
+15,B,207,"User Acceptance Test (UAT)",15,15,46,7,"User Acceptance Test (UAT)",15,
+16,B,208,"Final Acceptance Test (FAT)",10,15,46,8,"Final Acceptance Test (FAT)",10,"Pemberat berbeza (v2 menggunakan pemberat templat v2)"
+17,B,209,"Akuan Siap Kerja",5,0,19,,,,"TIADA aktiviti setara dalam templat v2"
+18,C,301,"Penyediaan Dokumen Tender / Sebut Harga",25,25,31,1,"Penyediaan Dokumen Tender / Sebut Harga",25,
+19,C,302,"Proses Perolehan",25,25,29,2,"Proses Perolehan",25,
+20,C,303,"Surat Setuju Terima (SST)",5,5,28,3,"Surat Setuju Terima (SST)",5,
+21,C,304,"Mesyuarat KickOff",10,10,28,4,"Mesyuarat Kickoff",10,
+22,C,305,"Dokumen Kontrak Perjanjian",35,35,26,5,"Dokumen Kontrak",35,
+23,D,401,"Penyediaan Dokumen Tender / Sebut Harga/ Kelulusan",5,5,28,1,"Penyediaan Dokumen Tender / Sebut Harga / Kelulusan",5,
+24,D,402,"Proses Perolehan",10,10,27,2,"Proses Perolehan",10,
+25,D,403,"Surat Setuju Terima (SST)",5,5,24,3,"Surat Setuju Terima (SST)",5,
+26,D,404,"Mesyuarat KickOff",5,5,24,4,"Mesyuarat Kickoff",5,
+27,D,405,"Dokumen Kontrak Perjanjian",5,5,23,5,"Dokumen Kontrak Perjanjian",5,
+28,D,406,"Pembangunan Aplikasi / Penghantaran",30,30,23,6,"Pembangunan Aplikasi / Penghantaran",30,
+29,D,407,"User Acceptance Test (UAT)",10,0,9,7,"User Acceptance Test (UAT) / Provisional Acceptance Test (PAT)",20,"UAT dan PAT v1 (lama) digabung menjadi UAT/PAT v2"
+30,D,408,"Provisional Acceptance Test (PAT)",10,0,8,7,"User Acceptance Test (UAT) / Provisional Acceptance Test (PAT)",20,"UAT dan PAT v1 (lama) digabung menjadi UAT/PAT v2"
+42,D,409,"User Acceptance Test (UAT)/ Provisional Acceptance Test (PAT)",0,20,13,7,"User Acceptance Test (UAT) / Provisional Acceptance Test (PAT)",20,"Pemberat berbeza (v2 menggunakan pemberat templat v2)"
+31,D,410,"Final Acceptance Test (FAT)",10,10,18,8,"Final Acceptance Test (FAT)",10,
+32,D,411,"Latihan / TOT",5,5,18,9,"Latihan / TOT",5,
+33,D,412,"Akuan Siap Kerja/ Serahan",5,5,16,10,"Akuan Siap Kerja / Serahan",5,

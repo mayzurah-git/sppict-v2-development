@@ -80,7 +80,7 @@ class ProjectDashboardTest extends TestCase
 
         $byYear = $stats->applicationsByYear();
         $this->assertSame(['2026', '2025'], $byYear->pluck('label')->values()->all());
-        $this->assertSame(['in_process' => 1, 'approved' => 1, 'not_approved' => 1, 'review' => 1, 'rejected' => 1], $byYear[2026]['counts']);
+        $this->assertSame(['in_process' => 1, 'approved' => 1, 'not_approved' => 1, 'review' => 1, 'rejected' => 1, 'cancelled' => 0, 'no_decision' => 0], $byYear[2026]['counts']);
         $this->assertSame(5, $byYear[2026]['total']);
         $this->assertSame(1, $byYear[2025]['counts']['approved']);
         $this->assertSame([2026, 2025], $stats->years());

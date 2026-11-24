@@ -130,6 +130,7 @@ class ApplicationPolicy
     {
         return $this->create($user)
             && ! $application->trashed()
+            && ! $application->isLegacy()   // BP2: rekod SPPICT v1 (Bank Projek) tidak disalin
             && $application->statusEnum() === ApplicationStatus::Closed
             && $application->latestJtictDecision()->first()?->decision === ApplicationDecision::Review
             && ! $application->copies()->withTrashed()->exists()
