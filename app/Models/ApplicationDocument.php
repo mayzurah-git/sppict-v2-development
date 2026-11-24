@@ -27,6 +27,19 @@ class ApplicationDocument extends Model implements Auditable
         'file_size_kb',
     ];
 
+    /** Label jenis dokumen (nilai enum application_documents.document_type). */
+    public const TYPE_LABELS = [
+        'PROPOSAL_PAPER' => 'Kertas Cadangan',
+        'PRESENTATION_SLIDE_JTICT' => 'Slaid Pembentangan',
+        'PRESENTATION_SLIDE_JPICT' => 'Slaid Pembentangan JPICT',
+        'SUPPORTING_DOC' => 'Dokumen Sokongan',
+    ];
+
+    public function typeLabel(): string
+    {
+        return self::TYPE_LABELS[$this->document_type] ?? 'Dokumen';
+    }
+
     // --- RELATIONSHIPS ---
 
     public function application()

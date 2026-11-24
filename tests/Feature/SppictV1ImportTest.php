@@ -80,6 +80,17 @@ class SppictV1ImportTest extends TestCase
         $this->importer()->run(dryRun: false);
     }
 
+    public function test_mapping_header_and_confirmation_are_case_insensitive(): void
+    {
+        // Format fail yang disunting dalam Excel oleh Urus Setia (24/11/2026): tajuk "Disahkan", nilai "Ya".
+        File::put("{$this->mappings}/01-jabatan-agensi.csv", implode("\n", [
+            'id_jabatan_v1,jabatan_v1,kategori_v1,permohonan_dihantar,kod_agensi_v2_cadangan,nama_agensi_v2,skor_padanan,status (PADAN / SEMAK / TIADA),Disahkan',
+            '7,Jabatan Kerja Raya Negeri Sembilan,Jabatan Negeri,1,JKRNS,,100,PADAN,Ya',
+        ]) . "\n");
+
+        $this->assertSame([], $this->importer()->preflight());
+    }
+
     public function test_unknown_agency_code_is_reported(): void
     {
         $this->writeAgencyMapping([[7, 'TIADA', 'YA']]);
@@ -91,7 +102,7 @@ class SppictV1ImportTest extends TestCase
     {
         $report = $this->importer()->run(dryRun: true);
 
-        $this->assertSame(7, $report->get('permohonan'));
+        $this->assertSame(8, $report->get('permohonan'));
         $this->assertSame(0, Application::count());
         $this->assertSame(0, Project::count());
         $this->assertSame(0, LegacyApplicationDecision::count());
@@ -103,7 +114,7 @@ class SppictV1ImportTest extends TestCase
     {
         $report = $this->importer()->run(dryRun: false);
 
-        $this->assertSame(7, $report->get('permohonan'));
+        $this->assertSame(8, $report->get('permohonan'));
         $this->assertSame(1, $report->get('draf_diabaikan'));           // BP-5
         $this->assertSame(0, $report->get('gagal'));
 
@@ -260,10 +271,10 @@ class SppictV1ImportTest extends TestCase
         $this->importer()->run(dryRun: false);
         $second = $this->importer()->run(dryRun: false);
 
-        $this->assertSame(7, $second->get('sudah_diimport'));
+        $this->assertSame(8, $second->get('sudah_diimport'));
         $this->assertSame(0, $second->get('permohonan'));
-        $this->assertSame(7, Application::legacy()->count());
-        $this->assertSame(4, Project::count());
+        $this->assertSame(8, Application::legacy()->count());
+        $this->assertSame(5, Project::count());
     }
 
     public function test_dashboard_statistics_use_meeting_year_and_v1_outcomes(): void
@@ -275,7 +286,7 @@ class SppictV1ImportTest extends TestCase
 
         // 2021: 101 Lulus, 104 Batal; 2024: 102, 103, 107 Lulus, 105 Batal, 106 Kaji Semula
         $this->assertSame(['approved' => 1, 'cancelled' => 1], array_filter($byYear[2021]['counts']));
-        $this->assertSame(['approved' => 3, 'review' => 1, 'cancelled' => 1], array_filter($byYear[2024]['counts']));
+        $this->assertSame(['approved' => 4, 'review' => 1, 'cancelled' => 1], array_filter($byYear[2024]['counts']));
         $this->assertSame([2024, 2021], $stats->years());
     }
 
@@ -288,6 +299,22 @@ class SppictV1ImportTest extends TestCase
             ->pluck('legacy_id')->all();
 
         $this->assertSame([103], $awaiting);
+    }
+
+    public function test_procurement_type_override_for_v1_294(): void
+    {
+        $report = $this->importer()->run(false);
+
+        $application = Application::where('legacy_id', 294)->sole();
+        $project = $application->project;
+
+        $this->assertSame(1, $report->get('jenis_perolehan_dibetulkan'));
+        $this->assertSame('pembekalan_perkhidmatan_one_off', $application->procurementType->code);
+        $this->assertSame('A', $project->progressTemplate->code);
+        $this->assertSame(ProjectStatus::Completed, $project->status);
+        $this->assertSame([1, 2], $project->activities()->where('is_completed', true)->orderBy('sequence')->pluck('sequence')->all());
+        $this->assertStringContainsString('Jenis Perolehan dibetulkan semasa import: Pembekalan / Perkhidmatan Bermasa kepada Pembekalan / Perkhidmatan Tak Bermasa', $project->legacy_notes);
+        $this->assertSame(0, $report->get('aktiviti_tidak_sepadan'));
     }
 
     public function test_legacy_text_helpers(): void
@@ -455,5 +482,10 @@ class SppictV1ImportTest extends TestCase
 
         // 108: Draf -> diabaikan (BP-5)
         $app(108, 0, ['id_status_hantar' => 1]);
+
+        // 294: pembetulan Jenis Perolehan (laporan BP4 §6): direkod Bermasa (2), aktiviti Tak Bermasa (1, 2)
+        $app(294, 2, ['id_status_kemajuan_projek' => 1, 'date_sah_status_kemajuan_projek' => '2024-12-01 10:00:00']);
+        $decision(10, 294, 1, '2024-01-20');
+        $progress(5, 294, 2, [1, 2]);
     }
 }

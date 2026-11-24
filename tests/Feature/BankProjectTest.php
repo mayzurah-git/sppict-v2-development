@@ -31,7 +31,12 @@ use App\Services\DashboardStatisticsService;
 use App\Services\ProgressCalculator;
 use App\Services\ProjectMonitoringService;
 use Database\Seeders\ProgressTemplateSeeder;
+use App\Models\ApplicationDocument;
+use App\Services\LegacyDocumentService;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Maatwebsite\Excel\Facades\Excel;
@@ -201,6 +206,20 @@ class BankProjectTest extends TestCase
             ->assertSee('Menunggu Pegawai v2')
             ->assertSee('Kembali ke Bank Projek')
             ->assertDontSee('Salin Permohonan');
+    }
+
+    public function test_v1_cost_table_shows_items_subtotal_and_no_sst_data(): void
+    {
+        $application = $this->legacyApplication(['estimated_cost' => 176500, 'total_cost' => 176500]);
+        foreach ([[15, 5000], [5, 5500], [1, 73500]] as [$quantity, $unit]) {
+            $application->details()->create(['item_category' => 'Perkakasan', 'technical_specifications' => 'Item', 'unit_quantity' => $quantity, 'unit_cost' => $unit, 'total_cost' => $quantity * $unit]);
+        }
+
+        Livewire::actingAs($this->urusSetia)->test(ViewApplication::class, ['uuid' => $application->uuid])
+            ->assertSee('Jumlah Keseluruhan (kos permohonan SPPICT v1)')
+            ->assertSeeInOrder(['Jumlah Kecil', '176,000.00', 'SST', 'Tiada data (v1)', 'Jumlah Keseluruhan', '176,500.00'])
+            ->assertSee('berbeza RM 500.00 daripada jumlah item')
+            ->assertDontSee('Tidak dikenakan');
     }
 
     // --- PENGECUALIAN SENARAI ---
@@ -398,7 +417,118 @@ class BankProjectTest extends TestCase
         }
     }
 
+    // --- BP4: DOKUMEN MANUAL PADA REKOD v1 (BP-3) ---
+
+    public function test_urus_setia_uploads_pdf_to_v1_record_with_audit_trail(): void
+    {
+        config(['audit.console' => true]); // audit trail dimatikan bagi konsol secara lalai
+        Storage::fake('local');
+        $application = $this->legacyApplication();
+
+        Livewire::actingAs($this->urusSetia)->test(ViewApplication::class, ['uuid' => $application->uuid])
+            ->assertSee('Muat Naik Dokumen (Urus Setia)')
+            ->set('legacyDocumentType', 'SUPPORTING_DOC')
+            ->set('legacyDocument', $this->pdf('minit-jtict.pdf'))
+            ->call('uploadLegacyDocument')
+            ->assertHasNoErrors()
+            ->assertSee('Dokumen Sokongan berjaya dimuat naik.')
+            ->assertSee('minit-jtict.pdf');
+
+        $document = ApplicationDocument::sole();
+        $this->assertSame('SUPPORTING_DOC', $document->document_type);
+        $this->assertSame('application/pdf', $document->mime_type);
+        Storage::disk('local')->assertExists($document->file_path);
+        $this->assertStringStartsWith("applications/{$application->uuid}/documents/", $document->file_path);
+
+        $audit = $document->audits()->sole();
+        $this->assertSame('created', $audit->event);
+        $this->assertSame($this->urusSetia->id, $audit->user_id);
+
+        // Rakan agensi boleh membuka dokumen (ikut ApplicationPolicy@view); agensi lain tidak.
+        $this->actingAs($this->colleague)->get(route('application.document', [$application->uuid, $document->uuid]))->assertOk();
+        $this->actingAs($this->outsider)->get(route('application.document', [$application->uuid, $document->uuid]))->assertForbidden();
+
+        // Keputusan pemilik 24/11/2026: Pengurusan membaca permohonan v1 tetapi tidak membuka dokumennya.
+        $this->assertTrue($this->pengurusan->can('view', $application));
+        $this->assertFalse($this->pengurusan->can('viewDocuments', $application));
+        $this->actingAs($this->pengurusan)->get(route('application.document', [$application->uuid, $document->uuid]))->assertForbidden();
+        Livewire::actingAs($this->pengurusan)->test(ViewApplication::class, ['uuid' => $application->uuid])
+            ->assertSee('minit-jtict.pdf')
+            ->assertSee('Dokumen hanya boleh dibuka oleh Jabatan/Agensi dan Urus Setia.')
+            ->assertDontSee('Buka PDF');
+    }
+
+    public function test_legacy_document_upload_accepts_pdf_only(): void
+    {
+        Storage::fake('local');
+        $application = $this->legacyApplication();
+
+        $component = Livewire::actingAs($this->urusSetia)->test(ViewApplication::class, ['uuid' => $application->uuid]);
+
+        $component->set('legacyDocument', UploadedFile::fake()->createWithContent('kertas.docx', "PK\x03\x04palsu"))
+            ->call('uploadLegacyDocument')->assertHasErrors(['legacyDocument']);
+        $component->set('legacyDocument', UploadedFile::fake()->createWithContent('palsu.pdf', 'Ini bukan dokumen PDF.'))
+            ->call('uploadLegacyDocument')->assertHasErrors(['legacyDocument']);
+        $component->set('legacyDocument', UploadedFile::fake()->create('besar.pdf', 25601, 'application/pdf'))
+            ->call('uploadLegacyDocument')->assertHasErrors(['legacyDocument']);
+        $component->set('legacyDocument', null)
+            ->call('uploadLegacyDocument')->assertHasErrors(['legacyDocument' => 'required']);
+        $component->set('legacyDocumentType', 'LAIN')->set('legacyDocument', $this->pdf())
+            ->call('uploadLegacyDocument')->assertHasErrors(['legacyDocumentType']);
+
+        $this->assertSame(0, ApplicationDocument::count());
+    }
+
+    public function test_only_urus_setia_can_manage_documents_on_v1_records_only(): void
+    {
+        Storage::fake('local');
+        $legacy = $this->legacyApplication();
+        $v2 = $this->v2Application('Projek v2');
+
+        $this->assertTrue($this->urusSetia->can('manageLegacyDocuments', $legacy));
+        $this->assertFalse($this->urusSetia->can('manageLegacyDocuments', $v2));
+        foreach ([$this->colleague, $this->pengurusan, $this->superadmin] as $user) {
+            $this->assertFalse($user->can('manageLegacyDocuments', $legacy));
+        }
+
+        Livewire::actingAs($this->colleague)->test(ViewApplication::class, ['uuid' => $legacy->uuid])
+            ->assertDontSee('Muat Naik Dokumen (Urus Setia)')
+            ->set('legacyDocument', $this->pdf())
+            ->call('uploadLegacyDocument')
+            ->assertForbidden();
+
+        $this->expectException(AuthorizationException::class);
+        app(LegacyDocumentService::class)->upload($v2, $this->urusSetia, 'PROPOSAL_PAPER', $this->pdf());
+    }
+
+    public function test_urus_setia_soft_deletes_legacy_document(): void
+    {
+        config(['audit.console' => true]);
+        Storage::fake('local');
+        $application = $this->legacyApplication();
+        $document = app(LegacyDocumentService::class)->upload($application, $this->urusSetia, 'PROPOSAL_PAPER', $this->pdf('kertas.pdf'));
+
+        Livewire::actingAs($this->colleague)->test(ViewApplication::class, ['uuid' => $application->uuid])
+            ->call('deleteLegacyDocument', $document->uuid)
+            ->assertForbidden();
+        $this->assertNotSoftDeleted($document);
+
+        Livewire::actingAs($this->urusSetia)->test(ViewApplication::class, ['uuid' => $application->uuid])
+            ->assertSee('kertas.pdf')
+            ->call('deleteLegacyDocument', $document->uuid)
+            ->assertSee('Dokumen berjaya dipadam.')
+            ->assertDontSee('kertas.pdf');
+
+        $this->assertSoftDeleted($document);
+        $this->assertSame(['created', 'deleted'], $document->audits()->oldest('id')->pluck('event')->all());
+    }
+
     // --- PEMBANTU ---
+
+    private function pdf(string $name = 'dokumen.pdf'): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent($name, "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+    }
 
     private function user(string $role, array $attributes = []): User
     {

@@ -168,6 +168,32 @@ class ApplicationPolicy
     }
 
     /**
+     * Buka dokumen permohonan: sama seperti `view`, kecuali Pengurusan tidak membuka dokumen rekod SPPICT v1
+     * (keputusan pemilik 24/11/2026, BP4). Pengurusan masih boleh membaca maklumat permohonan v1.
+     */
+    public function viewDocuments(User $user, Application $application): bool
+    {
+        if ($application->isLegacy()
+            && $user->hasRole('pengurusan')
+            && ! $user->hasAnyRole(['pentadbir_urus_setia', 'pengguna_biasa'])) {
+            return false;
+        }
+
+        return $this->view($user, $application);
+    }
+
+    /**
+     * BP4 (BP-3, BP0 §G): muat naik / padam dokumen secara manual pada rekod SPPICT v1. Urus Setia sahaja;
+     * Superadmin & Pengurusan tidak dibenarkan walaupun memegang peranan lain.
+     */
+    public function manageLegacyDocuments(User $user, Application $application): bool
+    {
+        return $this->canRecordDecision($user)
+            && $application->isLegacy()
+            && ! $application->trashed();
+    }
+
+    /**
      * Isi laporan kemajuan projek: pegawai bertanggungjawab aktif yang masih dalam agensi yang sama.
      */
     public function updateProgress(User $user, Application $application): bool

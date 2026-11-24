@@ -21,12 +21,20 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
+use App\Services\LegacyDocumentService;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 class ViewApplication extends Component
 {
+    use WithFileUploads;
+
     public Application $application;
+
+    // --- BP4: DOKUMEN MANUAL REKOD SPPICT v1 (URUS SETIA) ---
+    public string $legacyDocumentType = 'PROPOSAL_PAPER';
+    public $legacyDocument = null;
 
     // --- MODAL TUKAR PEGAWAI BERTANGGUNGJAWAB ---
     public bool $showHandoverModal = false;
@@ -183,6 +191,42 @@ class ViewApplication extends Component
             ->orderByDesc('decision_date')
             ->orderByDesc('id')
             ->get();
+    }
+
+    /** BP4 (BP-3): Urus Setia memuat naik dokumen PDF pada rekod SPPICT v1. */
+    public function uploadLegacyDocument(LegacyDocumentService $service): void
+    {
+        $this->resetErrorBag();
+        $this->authorize('manageLegacyDocuments', $this->application);
+
+        try {
+            $document = $service->upload($this->application, Auth::user(), $this->legacyDocumentType, $this->legacyDocument);
+        } catch (AuthorizationException $e) {
+            session()->flash('document_error', $e->getMessage());
+
+            return;
+        }
+
+        $this->reset('legacyDocument');
+        $this->application->load('documents');
+        session()->flash('document_message', "{$document->typeLabel()} berjaya dimuat naik.");
+    }
+
+    /** BP4: padam (soft delete) dokumen yang dimuat naik secara manual pada rekod SPPICT v1. */
+    public function deleteLegacyDocument(string $documentUuid, LegacyDocumentService $service): void
+    {
+        $this->authorize('manageLegacyDocuments', $this->application);
+
+        try {
+            $service->delete($this->application, Auth::user(), $documentUuid);
+        } catch (AuthorizationException $e) {
+            session()->flash('document_error', $e->getMessage());
+
+            return;
+        }
+
+        $this->application->load('documents');
+        session()->flash('document_message', 'Dokumen berjaya dipadam.');
     }
 
     /** BP3: sejarah keputusan SPPICT v1 seperti asal (termasuk "Batal"), baca sahaja. */

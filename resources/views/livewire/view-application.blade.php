@@ -245,7 +245,7 @@
                     <p class="text-xs font-bold text-slate-800">RM {{ number_format($application->estimated_cost, 2) }}</p>
                 </div>
                 <div>
-                    <p class="text-[11px] text-slate-400">Jumlah Keseluruhan ({{ $application->sst_applicable ? 'termasuk SST' : 'SST tidak dikenakan' }})</p>
+                    <p class="text-[11px] text-slate-400">Jumlah Keseluruhan ({{ $application->isLegacy() ? 'kos permohonan SPPICT v1' : ($application->sst_applicable ? 'termasuk SST' : 'SST tidak dikenakan') }})</p>
                     <p class="text-sm font-black text-emerald-600">RM {{ number_format($application->total_cost ?? 0, 2) }}</p>
                 </div>
                 <div>
@@ -281,13 +281,18 @@
                         </tr>
                     @endforeach
                 </tbody>
+                {{-- BP4: SPPICT v1 tidak menyimpan jumlah kecil dan SST; jumlah kecil dikira daripada item. --}}
+                @php($legacyItemsTotal = $application->isLegacy() ? round((float) $application->details->sum('total_cost'), 2) : null)
                 <tfoot class="border-t-2 border-slate-200 text-slate-700">
                     <tr>
                         <td colspan="4" class="p-2.5 text-right">Jumlah Kecil</td>
-                        <td class="p-2.5 text-right font-bold">{{ number_format($application->subtotal_cost ?? 0, 2) }}</td>
+                        <td class="p-2.5 text-right font-bold">{{ number_format($application->isLegacy() ? ($application->subtotal_cost ?? $legacyItemsTotal) : ($application->subtotal_cost ?? 0), 2) }}</td>
                     </tr>
                     <tr>
-                        @if ($application->sst_applicable)
+                        @if ($application->isLegacy() && $application->sst_amount === null)
+                            <td colspan="4" class="p-2.5 text-right">SST</td>
+                            <td class="p-2.5 text-right font-bold text-slate-400">Tiada data (v1)</td>
+                        @elseif ($application->sst_applicable)
                             <td colspan="4" class="p-2.5 text-right">SST ({{ rtrim(rtrim(number_format($application->sst_rate ?? 0, 2), '0'), '.') }}%)</td>
                             <td class="p-2.5 text-right font-bold">{{ number_format($application->sst_amount ?? 0, 2) }}</td>
                         @else
@@ -299,6 +304,11 @@
                         <td colspan="4" class="p-2.5 text-right font-bold text-slate-900">Jumlah Keseluruhan</td>
                         <td class="p-2.5 text-right font-black text-slate-900">{{ number_format($application->total_cost ?? 0, 2) }}</td>
                     </tr>
+                    @if ($legacyItemsTotal !== null && $application->details->isNotEmpty() && abs($legacyItemsTotal - (float) $application->total_cost) >= 0.01)
+                        <tr>
+                            <td colspan="5" class="p-2.5 text-right text-[11px] text-purple-800">Jumlah Keseluruhan ialah kos permohonan yang direkod dalam SPPICT v1 dan berbeza RM {{ number_format(abs($legacyItemsTotal - (float) $application->total_cost), 2) }} daripada jumlah item.</td>
+                        </tr>
+                    @endif
                 </tfoot>
             </table>
         </div>
@@ -308,19 +318,60 @@
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 space-y-3">
             <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider border-b pb-2">Dokumen Sokongan</h3>
+            @php($canManageLegacyDocuments = auth()->user()->can('manageLegacyDocuments', $application))
+            @php($canOpenDocuments = auth()->user()->can('viewDocuments', $application))
+            @if (! $canOpenDocuments && $application->documents->isNotEmpty())
+                <p class="text-[11px] text-slate-500">Dokumen hanya boleh dibuka oleh Jabatan/Agensi dan Urus Setia.</p>
+            @endif
+            @if (session()->has('document_message'))
+                <div class="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold rounded-lg">{{ session('document_message') }}</div>
+            @endif
+            @if (session()->has('document_error'))
+                <div class="p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-lg">{{ session('document_error') }}</div>
+            @endif
             @forelse ($application->documents as $doc)
-                <div class="p-3 bg-slate-50 rounded-xl flex items-center justify-between text-xs">
-                    <div>
-                        <p class="font-bold text-slate-800">{{ $doc->document_type === 'PROPOSAL_PAPER' ? 'Kertas Cadangan' : 'Slaid Pembentangan' }}</p>
-                        <p class="text-[10px] text-slate-400">{{ $doc->file_name }} ({{ number_format($doc->file_size_kb) }} KB)</p>
+                <div wire:key="dokumen-{{ $doc->uuid }}" class="p-3 bg-slate-50 rounded-xl flex items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0">
+                        <p class="font-bold text-slate-800">{{ $doc->typeLabel() }}</p>
+                        <p class="text-[10px] text-slate-400 break-all">{{ $doc->file_name }} ({{ number_format($doc->file_size_kb) }} KB){{ $application->isLegacy() ? ' · dimuat naik ' . $doc->created_at?->format('d/m/Y') : '' }}</p>
                     </div>
-                    <a href="{{ route('application.document', [$application->uuid, $doc->uuid]) }}" target="_blank" class="px-3 py-1 bg-blue-50 text-blue-600 font-bold rounded-lg hover:bg-blue-100 transition">
-                        {{ $doc->mime_type === 'application/pdf' ? '📄 Buka PDF' : '📥 Muat Turun Word' }}
-                    </a>
+                    <div class="flex shrink-0 gap-1">
+                        @if ($canOpenDocuments)
+                            <a href="{{ route('application.document', [$application->uuid, $doc->uuid]) }}" target="_blank" class="px-3 py-1 bg-blue-50 text-blue-600 font-bold rounded-lg hover:bg-blue-100 transition">
+                                {{ $doc->mime_type === 'application/pdf' ? '📄 Buka PDF' : '📥 Muat Turun Word' }}
+                            </a>
+                        @endif
+                        @if ($canManageLegacyDocuments)
+                            <button type="button" wire:click="deleteLegacyDocument('{{ $doc->uuid }}')" wire:confirm="Padam dokumen {{ $doc->file_name }}?" class="px-2.5 py-1 bg-red-50 text-red-700 font-bold rounded-lg hover:bg-red-100 transition">Padam</button>
+                        @endif
+                    </div>
                 </div>
             @empty
                 <p class="text-xs text-slate-400">{{ $application->isLegacy() ? 'Dokumen SPPICT v1 tidak dipindahkan. Hubungi Urus Setia jika dokumen diperlukan.' : 'Tiada dokumen dimuat naik.' }}</p>
             @endforelse
+
+            {{-- BP4 (BP-3): Urus Setia memuat naik dokumen PDF pada rekod SPPICT v1 apabila diperlukan oleh Jabatan/Agensi --}}
+            @if ($canManageLegacyDocuments)
+                <form wire:submit="uploadLegacyDocument" class="pt-3 border-t border-slate-100 space-y-2">
+                    <p class="text-[11px] font-bold text-slate-600">Muat Naik Dokumen (Urus Setia)</p>
+                    <div>
+                        <label for="jenis-dokumen-v1" class="sr-only">Jenis dokumen</label>
+                        <select id="jenis-dokumen-v1" wire:model="legacyDocumentType" class="block w-full text-xs border-slate-200 rounded-lg shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                            @foreach (\App\Services\LegacyDocumentService::TYPES as $type)
+                                <option value="{{ $type }}">{{ \App\Models\ApplicationDocument::TYPE_LABELS[$type] }}{{ $type === 'SUPPORTING_DOC' ? ' (cth. minit mesyuarat)' : '' }}</option>
+                            @endforeach
+                        </select>
+                        @error('legacyDocumentType') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
+                    </div>
+                    <div>
+                        <label for="fail-dokumen-v1" class="sr-only">Fail PDF</label>
+                        <input id="fail-dokumen-v1" type="file" accept="application/pdf,.pdf" wire:model="legacyDocument" class="block w-full text-xs text-slate-600 file:mr-2 file:px-3 file:py-1 file:rounded-lg file:border-0 file:bg-slate-100 file:text-slate-700 file:font-bold">
+                        <p class="text-[10px] text-slate-400 mt-0.5">PDF sahaja, maksimum 25MB.</p>
+                        @error('legacyDocument') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
+                    </div>
+                    <button type="submit" wire:loading.attr="disabled" wire:target="legacyDocument,uploadLegacyDocument" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition disabled:opacity-50">Muat Naik</button>
+                </form>
+            @endif
         </div>
 
         @php($activeOfficers = $this->officerHistory->whereNull('ended_at')->keyBy(fn ($officer) => $officer->role->value))

@@ -52,6 +52,13 @@ class SppictV1Importer
     /** Tahun terakhir yang dikira Rekod Sejarah (keputusan pemilik). */
     public const HISTORICAL_UNTIL = 2022;
 
+    /**
+     * Pembetulan Jenis Perolehan v1 bagi permohonan tertentu (id_permohonan_projek => id_jenis_perolehan v1).
+     * V1-294: Jenis Perolehan direkod "Bermasa" (2) tetapi semua aktiviti siap ialah aktiviti "Tak Bermasa" (1);
+     * diimport sebagai Tak Bermasa (keputusan pemilik 24/11/2026, laporan BP4 §6).
+     */
+    public const TYPE_OVERRIDES = [294 => 1];
+
     private const STATUS_SETUJU = 1;
     private const STATUS_TIDAK_SETUJU = 2;
     private const STATUS_KAJI_SEMULA = 3;
@@ -87,7 +94,7 @@ class SppictV1Importer
     /** @var array<int, string> id_kategori_projek => kod kategori projek v2 */
     private array $categoryCodes = [];
 
-    /** @var array<int, array{template: string, procurement: string}> id_jenis_perolehan => templat & kod jenis perolehan v2 */
+    /** @var array<int, array{template: string, procurement: string, name: string}> id_jenis_perolehan => templat, kod jenis perolehan v2 & nama v1 */
     private array $types = [];
 
     /** @var array<int, array{template: string, sequence: ?int}> id_indikator => aktiviti templat v2 */
@@ -228,6 +235,11 @@ class SppictV1Importer
             $final = $decisions->last();
             $finalStatus = $final ? (int) $final->id_status_kelulusan : null;
             $progress = $this->v1->table('kemajuan_projek')->where('id_permohonan_projek', $id)->first();
+            if ($progress && isset(self::TYPE_OVERRIDES[$id]) && (int) $progress->id_jenis_perolehan !== self::TYPE_OVERRIDES[$id]) {
+                $progress->original_type_id = (int) $progress->id_jenis_perolehan;
+                $progress->id_jenis_perolehan = self::TYPE_OVERRIDES[$id];
+                $this->report->count('jenis_perolehan_dibetulkan');
+            }
             $type = $progress ? ($this->types[(int) $progress->id_jenis_perolehan] ?? null) : null;
 
             $application = $this->createApplication($row, $id, $year, $meeting, $agency, $finalStatus, $type);
@@ -491,6 +503,12 @@ class SppictV1Importer
             $this->report->warn('templat', "v1#{$application->legacy_id}: jenis perolehan v1 #{$progress->id_jenis_perolehan} tiada templat; aktiviti tidak diimport.");
         }
 
+        if (isset($progress->original_type_id)) {
+            $from = $this->types[$progress->original_type_id]['name'] ?? "#{$progress->original_type_id}";
+            $to = $this->types[(int) $progress->id_jenis_perolehan]['name'] ?? "#{$progress->id_jenis_perolehan}";
+            $notes[] = "Jenis Perolehan dibetulkan semasa import: {$from} kepada {$to}, kerana aktiviti v1 direkod di bawah {$to}.";
+        }
+
         if ($sst && filled($sst->tempoh_kontrak)) {
             $notes[] = 'Tempoh kontrak (SST v1): ' . LegacyText::line($sst->tempoh_kontrak);
         }
@@ -703,7 +721,7 @@ class SppictV1Importer
 
         $this->types = [];
         foreach ($this->csv('03-jenis-perolehan-templat.csv', $errors) as $row) {
-            $this->types[(int) $row['id_jenis_v1']] = ['template' => trim((string) $row['templat_v2']), 'procurement' => trim((string) $row['kod_jenis_perolehan_v2'])];
+            $this->types[(int) $row['id_jenis_v1']] = ['template' => trim((string) $row['templat_v2']), 'procurement' => trim((string) $row['kod_jenis_perolehan_v2']), 'name' => trim((string) ($row['jenis_v1'] ?? ''))];
         }
 
         $this->indicators = [];
@@ -732,8 +750,9 @@ class SppictV1Importer
 
         $handle = fopen($path, 'r');
         $header = fgetcsv($handle, null, ',', '"', '');
-        // Nama lajur = perkataan pertama tajuk (contoh "status (PADAN / SEMAK / TIADA)" -> "status"); BOM dibuang.
-        $header = array_map(fn ($h) => trim(explode(' ', preg_replace('/^\xEF\xBB\xBF/', '', trim((string) $h)))[0]), $header ?: []);
+        // Nama lajur = perkataan pertama tajuk (contoh "status (PADAN / SEMAK / TIADA)" -> "status"); BOM dibuang;
+        // huruf kecil supaya tajuk yang disunting dalam Excel (contoh "Disahkan") masih dikenali.
+        $header = array_map(fn ($h) => strtolower(trim(explode(' ', preg_replace('/^\xEF\xBB\xBF/', '', trim((string) $h)))[0])), $header ?: []);
         $rows = [];
         while (($line = fgetcsv($handle, null, ',', '"', '')) !== false) {
             if ($line === [null] || $line === []) {
