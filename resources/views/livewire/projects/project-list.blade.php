@@ -47,11 +47,19 @@
         @endif
     </div>
 
-    @if ($awaiting->isNotEmpty())
-        <section aria-labelledby="bahagian-belum-dipantau" class="bg-white rounded-2xl shadow-sm border border-amber-200 overflow-hidden">
+    {{-- Permohonan Lulus JTICT yang belum dipantau: SPPICT v2 dahulu, rekod SPPICT v1 (Bank Projek) berasingan
+         (keputusan pemilik 30/11/2026). --}}
+    @foreach ([
+        ['key' => 'v2', 'rows' => $awaiting->reject(fn ($app) => $app->isLegacy()), 'title' => 'Lulus JTICT – Belum Dimulakan Pemantauan',
+            'desc' => 'Pegawai Utama atau Pegawai Kedua projek perlu memulakan pemantauan dan menetapkan jadual projek.', 'border' => 'border-amber-200'],
+        ['key' => 'v1', 'rows' => $awaiting->filter(fn ($app) => $app->isLegacy()), 'title' => 'Rekod SPPICT v1 – Belum Dimulakan Pemantauan',
+            'desc' => 'Rekod Lulus daripada SPPICT v1 tanpa rekod kemajuan. Urus Setia melantik Pegawai Utama berakaun v2 (Menunggu Pegawai v2); pegawai itu kemudian memulakan pemantauan.', 'border' => 'border-purple-200'],
+    ] as $group)
+        @continue($group['rows']->isEmpty())
+        <section wire:key="belum-dipantau-{{ $group['key'] }}" aria-labelledby="bahagian-belum-dipantau-{{ $group['key'] }}" class="bg-white rounded-2xl shadow-sm border {{ $group['border'] }} overflow-hidden">
             <div class="p-4 border-b border-slate-100">
-                <h3 id="bahagian-belum-dipantau" class="text-sm font-bold text-slate-800">Lulus JTICT – Belum Dimulakan Pemantauan ({{ $awaiting->count() }})</h3>
-                <p class="text-xs text-slate-500 mt-0.5">Pegawai Utama atau Pegawai Kedua projek perlu memulakan pemantauan dan menetapkan jadual projek.</p>
+                <h3 id="bahagian-belum-dipantau-{{ $group['key'] }}" class="text-sm font-bold text-slate-800">{{ $group['title'] }} ({{ $group['rows']->count() }})</h3>
+                <p class="text-xs text-slate-500 mt-0.5">{{ $group['desc'] }}</p>
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full min-w-[760px] text-left text-xs">
@@ -65,14 +73,9 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
-                        @foreach ($awaiting as $app)
+                        @foreach ($group['rows'] as $app)
                             <tr wire:key="belum-{{ $app->id }}" class="hover:bg-slate-50 transition">
-                                <td class="p-3 font-bold whitespace-nowrap tabular-nums">
-                                    {{ $app->reference_number }}
-                                    @if ($app->isLegacy())
-                                        <span class="block mt-0.5 w-fit px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700">SPPICT v1</span>
-                                    @endif
-                                </td>
+                                <td class="p-3 font-bold whitespace-nowrap tabular-nums">{{ $app->reference_number }}</td>
                                 <td class="p-3 font-semibold text-slate-900 max-w-xs"><span class="block break-words">{{ $app->title }}</span></td>
                                 <td class="p-3 text-slate-600" title="{{ $app->agency?->name }}">{{ $app->agency?->code ?? '-' }}</td>
                                 <td class="p-3 whitespace-nowrap tabular-nums">{{ $app->latestJtictDecision?->decision_date?->format('d/m/Y') ?? '-' }}</td>
@@ -91,7 +94,7 @@
                 </table>
             </div>
         </section>
-    @endif
+    @endforeach
 
     <section aria-labelledby="bahagian-projek" class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
         <div class="p-4 border-b border-slate-100">

@@ -269,6 +269,23 @@ class BankProjectTest extends TestCase
             ->assertSee('Menunggu Pegawai v2');
     }
 
+    public function test_awaiting_monitoring_lists_v2_before_separate_v1_section(): void
+    {
+        $legacy = $this->legacyApplication(['title' => 'Rekod Lama Lulus'], Decision::Approved);
+        $v2 = $this->v2Application('Projek Baharu Lulus', Decision::Approved);
+
+        Livewire::actingAs($this->urusSetia)->test(ProjectList::class)
+            ->assertSeeInOrder([
+                'Lulus JTICT – Belum Dimulakan Pemantauan (1)', $v2->reference_number,
+                'Rekod SPPICT v1 – Belum Dimulakan Pemantauan (1)', $legacy->reference_number, 'Menunggu Pegawai v2',
+                'Senarai Projek',
+            ]);
+
+        // Pengguna agensi lain: tiada rekod menunggu, kedua-dua bahagian tidak dipaparkan.
+        Livewire::actingAs($this->outsider)->test(ProjectList::class)
+            ->assertDontSee('Belum Dimulakan Pemantauan');
+    }
+
     public function test_v2_officer_chooses_procurement_type_when_starting_v1_monitoring(): void
     {
         $application = $this->legacyApplication([], Decision::Approved);
