@@ -184,19 +184,19 @@ class ApplicationMasterDataTest extends TestCase
             ProcurementMethod::create(['code' => "kaedah_{$i}", 'name' => "Kaedah {$i}", 'sort_order' => $i, 'is_active' => $i !== 12]);
         }
 
+        // Semak senarai jadual (bukan teks halaman): panel Pratonton memaparkan semua pilihan aktif.
+        $names = fn (array $expected) => fn ($records) => $records->pluck('name')->all() === $expected;
+
         Livewire::actingAs($this->urusSetia)
             ->test(ProcurementMethodManagement::class)
-            ->assertSee('Kaedah 10')
-            ->assertDontSee('Kaedah 11')
+            ->assertViewHas('records', $names(array_map(fn ($i) => "Kaedah {$i}", range(1, 10))))
             ->set('search', 'Kaedah 11')
-            ->assertSee('Kaedah 11')
-            ->assertDontSee('Kaedah 10')
+            ->assertViewHas('records', $names(['Kaedah 11']))
             ->set('search', '')
             ->set('statusFilter', 'inactive')
-            ->assertSee('Kaedah 12')
-            ->assertDontSee('Kaedah 1<', false)
+            ->assertViewHas('records', $names(['Kaedah 12']))
             ->set('statusFilter', 'active')
-            ->assertDontSee('Kaedah 12');
+            ->assertViewHas('records', fn ($records) => ! in_array('Kaedah 12', $records->pluck('name')->all(), true));
     }
 
     public function test_project_category_sort_order_must_be_unique_within_prefix_range(): void

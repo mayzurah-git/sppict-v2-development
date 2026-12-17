@@ -79,7 +79,7 @@ class UrusSetiaUserManagementTest extends TestCase
         $this->actingAs($this->urusSetia)->get(route('users.create'))
             ->assertOk()
             ->assertSee('Daftar Pengguna')
-            ->assertSee('Tahap Capaian')
+            ->assertSee('Tahap capaian')
             ->assertDontSee('value="superadmin"', false);
 
         $this->actingAs($this->urusSetia)->get(route('users.requests'))->assertOk();
@@ -246,7 +246,7 @@ class UrusSetiaUserManagementTest extends TestCase
             ->assertHasNoErrors()
             ->assertSet('setupLinkSent', false)
             ->assertSee('e-mel gagal dihantar')
-            ->assertSee('Jana Semula Pautan');
+            ->assertSee('Jana semula pautan');
 
         $user = User::where('email', 'siti@ns.gov.my')->firstOrFail();
         $this->assertSame(UserStatus::Active, $user->status, 'Pendaftaran tidak dibatalkan walaupun e-mel gagal');

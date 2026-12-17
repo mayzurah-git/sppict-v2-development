@@ -64,6 +64,11 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed'])->group(fun
     // Dokumen sokongan (storan private; kebenaran disemak melalui ApplicationPolicy@view).
     Route::get('/application/{applicationUuid}/documents/{documentUuid}', ApplicationDocumentController::class)->name('application.document');
 
+    // Senarai Permohonan Urus Setia (reka bentuk diluluskan 14/12/2026): semua permohonan v2 ikut aliran status.
+    Route::get('/urus-setia/permohonan', \App\Livewire\Applications\AllApplications::class)
+        ->middleware('role:pentadbir_urus_setia')
+        ->name('applications.all');
+
     // PP4.2: senarai permohonan menunggu keputusan Pra JTICT (Urus Setia sahaja; polisi viewPreJtictQueue
     // menolak Superadmin & Pengurusan). Keputusan direkodkan di halaman butiran permohonan.
     Route::get('/urus-setia/pra-jtict', PreJtictList::class)

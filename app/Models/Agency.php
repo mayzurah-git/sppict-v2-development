@@ -52,4 +52,9 @@ class Agency extends Model
     {
         return $this->hasMany(Application::class);
     }
+
+    public function projects()
+    {
+        return $this->hasMany(Project::class);
+    }
 }

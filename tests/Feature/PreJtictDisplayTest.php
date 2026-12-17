@@ -184,7 +184,7 @@ class PreJtictDisplayTest extends TestCase
 
         Livewire::actingAs($this->urusSetia)->test(PreJtictList::class)
             ->assertSee('Projek Lama Tanpa Mesyuarat')
-            ->assertSee('Perlu Semakan Manual');
+            ->assertSee('Perlu semakan manual');
     }
 
     public function test_in_jtict_and_pre_jtict_amendment_labels_follow_decision_records(): void

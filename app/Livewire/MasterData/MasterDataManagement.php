@@ -26,6 +26,7 @@ abstract class MasterDataManagement extends Component
     public int $sort_order = 0;
     public bool $is_active = true;
     public bool $codeLocked = false;
+    public ?string $deletingUuid = null;
 
     /**
      * @return class-string<Model>
@@ -50,6 +51,37 @@ abstract class MasterDataManagement extends Component
     protected function sortOrderHint(): ?string
     {
         return null;
+    }
+
+    /**
+     * Rekod yang menggunakan pilihan ini, untuk lajur bilangan dan sebab Padam dimatikan.
+     */
+    protected function usageNoun(): string
+    {
+        return 'permohonan';
+    }
+
+    protected function usageColumn(): string
+    {
+        return 'Permohonan';
+    }
+
+    public function setStatusFilter(string $status): void
+    {
+        $this->statusFilter = in_array($status, ['active', 'inactive'], true) ? $status : '';
+        $this->resetPage();
+    }
+
+    public function confirmDelete(string $uuid): void
+    {
+        $this->ensureUrusSetia();
+        $record = $this->findRecord($uuid);
+        $this->deletingUuid = $record->isInUse() ? null : $record->uuid;
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->deletingUuid = null;
     }
 
     public function mount(): void
@@ -175,6 +207,7 @@ abstract class MasterDataManagement extends Component
     {
         $this->ensureUrusSetia();
 
+        $this->deletingUuid = null;
         $record = $this->findRecord($uuid);
 
         if ($record->isInUse()) {
@@ -185,7 +218,7 @@ abstract class MasterDataManagement extends Component
 
         $record->delete();
 
-        session()->flash('message', "{$this->label()} berjaya dipadamkan secara soft delete.");
+        session()->flash('message', "{$this->label()} berjaya dipadamkan.");
     }
 
     protected function findRecord(string $uuid): Model
@@ -200,23 +233,49 @@ abstract class MasterDataManagement extends Component
 
     public function render()
     {
-        $records = $this->modelClass()::query()
+        $base = fn () => $this->modelClass()::query()
             ->when($this->search, function ($query): void {
                 $query->where(function ($query): void {
                     $query->where('code', 'like', '%' . $this->search . '%')
                         ->orWhere('name', 'like', '%' . $this->search . '%');
                 });
-            })
+            });
+
+        $statusCounts = $base()->toBase()->selectRaw('is_active, count(*) as total')->groupBy('is_active')->pluck('total', 'is_active');
+        $counts = ['active' => (int) ($statusCounts[1] ?? 0), 'inactive' => (int) ($statusCounts[0] ?? 0)];
+        $counts[''] = $counts['active'] + $counts['inactive'];
+
+        $records = $base()
             ->when($this->statusFilter === 'active', fn ($query) => $query->where('is_active', true))
             ->when($this->statusFilter === 'inactive', fn ($query) => $query->where('is_active', false))
             ->ordered()
             ->paginate(10);
 
+        // Bilangan semasa untuk paparan; isInUse() (termasuk rekod dipadam) menentukan kunci kod dan Padam.
+        $usage = [];
+        $inUse = [];
+        foreach ($records as $record) {
+            $usage[$record->uuid] = $record->usageQuery()->count();
+            $inUse[$record->uuid] = $usage[$record->uuid] > 0 || $record->isInUse();
+        }
+
+        $editing = $this->showModal && $this->recordUuid ? $this->modelClass()::where('uuid', $this->recordUuid)->first() : null;
+
         return view('livewire.master-data.management', [
             'records' => $records,
+            'counts' => $counts,
+            'usage' => $usage,
+            'inUse' => $inUse,
+            'preview' => $this->modelClass()::query()->active()->ordered()->get(),
+            'inactiveTotal' => $this->modelClass()::query()->where('is_active', false)->count(),
+            'editingUsage' => $editing ? $editing->usageQuery()->count() : 0,
+            'deactivating' => $editing && $editing->is_active && ! $this->is_active,
+            'deleting' => $this->deletingUuid ? $this->modelClass()::where('uuid', $this->deletingUuid)->first() : null,
             'label' => $this->label(),
             'description' => $this->description(),
             'sortOrderHint' => $this->sortOrderHint(),
+            'usageNoun' => $this->usageNoun(),
+            'usageColumn' => $this->usageColumn(),
         ])->layout('layouts.app');
     }
 }

@@ -22,6 +22,14 @@ class ApplicationList extends Component
      */
     public string $group = '';
 
+    /**
+     * Tajuk pilihan dalam kepala kad (papan pemuka Urus Setia, reka bentuk padat 24/11/2026).
+     * Kosong = tiada tajuk; paparan lain tidak berubah.
+     */
+    public string $heading = '';
+
+    public string $subheading = '';
+
     public const GROUPS = [
         'tindakan' => ['label' => 'Perlu tindakan', 'statuses' => [ApplicationStatus::Draft, ApplicationStatus::NeedsAmendment, ApplicationStatus::PreJtictAmendment]],
         'proses' => ['label' => 'Dalam proses', 'statuses' => [ApplicationStatus::Submitted, ApplicationStatus::Complete, ApplicationStatus::InJtict]],

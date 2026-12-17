@@ -55,9 +55,16 @@ class ProcurementMethod extends Model implements Auditable
      */
     public function isInUse(): bool
     {
-        return Application::withTrashed()
+        return $this->usageQuery()->withTrashed()->exists();
+    }
+
+    /**
+     * Permohonan yang menggunakan pilihan ini (FK atau snapshot teks).
+     */
+    public function usageQuery(): Builder
+    {
+        return Application::query()
             ->where(fn ($query) => $query->where('procurement_method_id', $this->id)
-                ->orWhere('procurement_method', $this->name))
-            ->exists();
+                ->orWhere('procurement_method', $this->name));
     }
 }

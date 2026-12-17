@@ -1,0 +1,206 @@
+{{-- Senarai Permohonan Urus Setia (reka bentuk diluluskan 14/12/2026). Tema Urus Setia: hijau #0c2a1f dan amber. --}}
+@php
+    $focus = 'focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400';
+    $input = 'rounded-xl border-[#cfe0d6] text-sm focus:border-green-700 focus:ring-green-700/20';
+    $stripe = ['us' => 'bg-amber-400', 'pemohon' => 'bg-violet-300', 'none' => 'bg-slate-300'];
+    $titles = [
+        'ALL' => ['Semua permohonan', 'Semua status kecuali draf pemohon.'],
+        'SUBMITTED' => ['Dihantar – menunggu semakan', 'Semak kelengkapan dan tetapkan Lengkap atau Tidak Lengkap.'],
+        'NEEDS_AMENDMENT' => ['Tidak Lengkap', 'Menunggu pemohon meminda dan menghantar semula.'],
+        'COMPLETE' => ['Lengkap – menunggu Pra JTICT', 'Rekod keputusan Pra JTICT.'],
+        'PRE_JTICT_AMENDMENT' => ['Pindaan Pra JTICT', 'Menunggu pemohon meminda selepas Pra JTICT.'],
+        'IN_JTICT' => ['Dalam Proses JTICT', 'Rekod keputusan Mesyuarat JTICT.'],
+        'CLOSED' => ['Selesai', 'Proses permohonan telah selesai.'],
+    ];
+    [$listTitle, $listHint] = $mine ? ['Draf saya', 'Draf yang anda daftarkan (cth. bagi pihak agensi). Draf pemohon lain tidak dipaparkan.'] : $titles[$stage];
+    $urusSetiaStages = array_map(fn ($status) => $status->value, \App\Livewire\Applications\AllApplications::URUS_SETIA_STAGES);
+@endphp
+
+<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-[18px]">
+    <div class="flex flex-wrap items-end justify-between gap-3.5">
+        <div>
+            <nav aria-label="Laluan" class="text-[13px] font-semibold text-slate-500">
+                <a href="{{ route('dashboard') }}" class="text-green-900 hover:text-green-950">Papan Pemuka</a> <span aria-hidden="true">/</span> Permohonan <span aria-hidden="true">/</span> Senarai Permohonan
+            </nav>
+            <h1 class="mt-1.5 text-[26px] font-black tracking-tight text-slate-900">Senarai Permohonan</h1>
+            <p class="mt-1 text-sm text-slate-600">Semua permohonan SPPICT v2, semua Jabatan/Agensi. Draf pemohon tidak dipaparkan; rekod SPPICT v1 dalam <a href="{{ route('bank-projects.index') }}" class="font-bold text-green-900 hover:underline">Bank Projek</a>.</p>
+        </div>
+        @can('create', \App\Models\Application::class)
+            <a href="{{ route('application.create') }}" class="inline-flex items-center gap-2 min-h-11 px-[18px] rounded-xl bg-green-800 hover:bg-green-900 text-white text-sm font-extrabold transition {{ $focus }}">
+                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>Permohonan Baharu
+            </a>
+        @endcan
+    </div>
+
+    {{-- Aliran status (tab) --}}
+    <section aria-labelledby="tajuk-aliran" class="bg-white rounded-2xl border border-slate-200 px-4 py-3.5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <h2 id="tajuk-aliran" class="text-[15px] font-black text-slate-900">Aliran permohonan</h2>
+            <span class="flex flex-wrap gap-3.5 text-xs text-slate-600">
+                <span class="inline-flex items-center gap-1.5"><span aria-hidden="true" class="w-2.5 h-2.5 rounded-[3px] bg-amber-400"></span>Menunggu tindakan Urus Setia</span>
+                <span class="inline-flex items-center gap-1.5"><span aria-hidden="true" class="w-2.5 h-2.5 rounded-[3px] bg-violet-300"></span>Menunggu pemohon</span>
+            </span>
+        </div>
+        <div role="tablist" aria-label="Status permohonan" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-[0.8fr_repeat(6,minmax(0,1fr))] gap-2">
+            @foreach ($stages as $value => $item)
+                @php
+                    $selected = ! $mine && $stage === $value;
+                @endphp
+                <button type="button" role="tab" aria-selected="{{ $selected ? 'true' : 'false' }}" wire:click="setStage('{{ $value }}')"
+                    @class(['relative flex flex-col gap-1 pl-3.5 pr-3 py-2.5 rounded-xl border text-left overflow-hidden transition', $focus, 'border-green-800 bg-[#e8f3ec]' => $selected, 'border-slate-200 bg-white hover:border-slate-300' => ! $selected])>
+                    <span aria-hidden="true" class="absolute inset-y-0 left-0 w-1 {{ $stripe[$item['who']] }}"></span>
+                    <span class="text-xs font-extrabold text-slate-600 leading-tight">{{ $item['label'] }}</span>
+                    <span class="text-2xl font-black tabular-nums text-slate-900">{{ number_format($item['count']) }}</span>
+                    <span class="text-[11px] leading-snug text-slate-500">{{ $item['hint'] }}</span>
+                </button>
+            @endforeach
+        </div>
+    </section>
+
+    <section aria-labelledby="tajuk-senarai" class="bg-white rounded-2xl border border-slate-200 min-w-0">
+        <div class="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-3 border-b border-[#edf2ef]">
+            <div>
+                <h2 id="tajuk-senarai" class="text-base font-black text-slate-900">{{ $listTitle }}
+                    <span class="ml-1 px-2 py-px rounded-full bg-[#e8f3ec] text-green-900 text-xs tabular-nums">{{ number_format($applications->total()) }}</span>
+                </h2>
+                <p class="text-xs text-slate-500">{{ $listHint }}</p>
+            </div>
+            <button type="button" wire:click="toggleMine" aria-pressed="{{ $mine ? 'true' : 'false' }}"
+                @class(['inline-flex items-center gap-1.5 min-h-9 px-3 rounded-full border border-[#bbd7c6] text-[13px] font-extrabold text-green-900 transition', $focus, 'bg-[#e8f3ec]' => $mine, 'bg-white hover:bg-[#e8f3ec]' => ! $mine])>
+                Draf saya · {{ number_format($draftCount) }}
+            </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 px-3.5 py-3 border-b border-[#edf2ef]">
+            <label class="relative flex-[1_1_260px]">
+                <span class="sr-only">Cari permohonan</span>
+                <svg aria-hidden="true" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+                <input type="search" wire:model.live.debounce.300ms="search" placeholder="No. rujukan atau nama projek" class="w-full h-10 pl-9 {{ $input }}">
+            </label>
+            <label class="flex-[0_1_280px] flex items-center gap-2 text-[13px] font-bold text-slate-700">
+                <span class="whitespace-nowrap">Jabatan/Agensi</span>
+                <select wire:model.live="agency" class="flex-1 min-w-0 h-10 {{ $input }}">
+                    <option value="">Semua Jabatan/Agensi</option>
+                    @foreach ($agencies as $option)
+                        <option value="{{ $option->id }}">{{ $option->name }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <label class="flex items-center gap-2 text-[13px] font-bold text-slate-700">
+                <span>Kategori</span>
+                <select wire:model.live="category" class="w-[190px] h-10 {{ $input }}">
+                    <option value="">Semua kategori</option>
+                    @foreach ($categories as $option)
+                        <option value="{{ $option->code }}">{{ $option->name }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <label class="flex items-center gap-2 text-[13px] font-bold text-slate-700">
+                <span>Susun</span>
+                <select wire:model.live="sort" class="w-[200px] h-10 {{ $input }}">
+                    <option value="new">Terkini dikemas kini</option>
+                    <option value="old">Paling lama menunggu</option>
+                </select>
+            </label>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full min-w-[980px] text-sm">
+                <thead class="bg-[#f7faf8] text-xs text-slate-600 text-left">
+                    <tr>
+                        <th scope="col" class="px-4 py-2.5 font-extrabold">Permohonan</th>
+                        <th scope="col" class="px-4 py-2.5 font-extrabold text-right">Anggaran kos (RM)</th>
+                        <th scope="col" class="px-4 py-2.5 font-extrabold">Status</th>
+                        <th scope="col" class="px-4 py-2.5 font-extrabold">Keputusan terkini</th>
+                        <th scope="col" class="px-4 py-2.5 font-extrabold">Dalam status ini</th>
+                        <th scope="col" class="px-4 py-2.5"><span class="sr-only">Tindakan</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse ($applications as $app)
+                        @php
+                            $status = $app->statusEnum();
+                            $since = $app->status_since ? \Illuminate\Support\Carbon::parse($app->status_since) : null;
+                            $days = $since ? (int) $since->copy()->startOfDay()->diffInDays(today()) : null;
+                            $waitingOnUs = in_array($status?->value, $urusSetiaStages, true);
+                            $decision = $app->latestJtictDecision ?? $app->latestPreJtictDecision;
+                            $category = $app->applicationCategoryMaster?->name ?? $app->application_category;
+                            $canEdit = $status === \App\Enums\ApplicationStatus::Draft && auth()->user()->can('update', $app);
+                            $action = match (true) {
+                                $canEdit => 'Kemaskini',
+                                $status === \App\Enums\ApplicationStatus::Submitted => 'Semak',
+                                $status === \App\Enums\ApplicationStatus::Complete => 'Rekod Pra JTICT',
+                                $status === \App\Enums\ApplicationStatus::InJtict => 'Rekod JTICT',
+                                default => 'Papar',
+                            };
+                            $solid = $canEdit || $waitingOnUs;
+                        @endphp
+                        <tr wire:key="permohonan-{{ $app->id }}" class="border-t border-[#f0f4f2] align-top">
+                            <td class="px-4 py-3 max-w-[380px]">
+                                <span class="flex flex-wrap items-center gap-1.5">
+                                    <span class="text-xs font-extrabold text-slate-500 tabular-nums">{{ $app->reference_number }}</span>
+                                    @if ($app->agency)
+                                        <span class="px-[7px] py-px rounded-md bg-slate-100 text-slate-700 text-[11px] font-extrabold" title="{{ $app->agency->name }}">{{ $app->agency->code }}</span>
+                                    @endif
+                                    @if ($category)
+                                        <span class="text-xs text-slate-500">{{ $category }}</span>
+                                    @endif
+                                </span>
+                                <span class="block mt-0.5 font-extrabold text-slate-900 leading-snug break-words">{{ $app->title }}</span>
+                            </td>
+                            <td class="px-4 py-3 text-right font-bold tabular-nums whitespace-nowrap">{{ number_format((float) $app->estimated_cost, 2) }}</td>
+                            <td class="px-4 py-3">
+                                {{-- PP4.2A: label terperinci ikut rekod keputusan --}}
+                                <x-application-status-badge :status="$app->status" :label="$app->statusDisplayLabel()" />
+                                @if ($app->was_returned && $status === \App\Enums\ApplicationStatus::Submitted)
+                                    @if ($app->last_resubmitted_from === \App\Enums\ApplicationStatus::PreJtictAmendment->value)
+                                        <span class="block mt-1 text-[11px] font-bold text-orange-700">Dihantar semula selepas Pindaan Pra JTICT</span>
+                                    @else
+                                        <span class="block mt-1 text-[11px] font-bold text-blue-700">Dihantar semula selepas pindaan</span>
+                                    @endif
+                                @endif
+                            </td>
+                            <td class="px-4 py-3 whitespace-nowrap">
+                                @if ($decision)
+                                    <span @class([
+                                        'text-[13px] font-bold',
+                                        'text-green-700' => $decision->decision === \App\Enums\ApplicationDecision::Approved,
+                                        'text-red-700' => in_array($decision->decision, [\App\Enums\ApplicationDecision::NotApproved, \App\Enums\ApplicationDecision::Rejected], true),
+                                        'text-slate-700' => ! in_array($decision->decision, [\App\Enums\ApplicationDecision::Approved, \App\Enums\ApplicationDecision::NotApproved, \App\Enums\ApplicationDecision::Rejected], true),
+                                    ])>{{ $decision->stage->label() }}: {{ $decision->decision->label() }}</span>
+                                @else
+                                    <span class="text-[13px] text-slate-400">—</span>
+                                @endif
+                            </td>
+                            <td class="px-4 py-3 whitespace-nowrap">
+                                @if ($since)
+                                    <span @class(['block font-extrabold tabular-nums', 'text-amber-700' => $waitingOnUs && $days >= \App\Livewire\Applications\AllApplications::AGING_DAYS, 'text-slate-900' => ! ($waitingOnUs && $days >= \App\Livewire\Applications\AllApplications::AGING_DAYS)])>{{ $days }} hari</span>
+                                    <span class="text-xs text-slate-500 tabular-nums">sejak {{ $since->format('d/m/Y') }}</span>
+                                @else
+                                    <span class="text-[13px] text-slate-400">—</span>
+                                @endif
+                            </td>
+                            <td class="px-4 py-3 text-right whitespace-nowrap">
+                                <a href="{{ $canEdit ? route('application.edit', $app->uuid) : route('application.view', $app->uuid) }}" aria-label="{{ $action }} {{ $app->reference_number }}"
+                                    @class(['inline-flex items-center min-h-9 px-3 rounded-[10px] border text-[13px] font-extrabold', $focus, 'bg-green-800 hover:bg-green-900 border-green-800 text-white' => $solid, 'bg-white border-[#bbd7c6] text-green-900 hover:bg-[#e8f3ec]' => ! $solid])>{{ $action }}</a>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="6" class="px-4 py-12 text-center text-slate-500">{{ $mine ? 'Tiada draf.' : 'Tiada permohonan dalam status ini.' }}</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
+        <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-[#edf2ef] text-[13px] text-slate-600">
+            <span>Memaparkan <strong class="text-slate-900">{{ $applications->hasPages() ? $applications->firstItem() . '–' . $applications->lastItem() . ' daripada ' . number_format($applications->total()) : number_format($applications->total()) }}</strong> permohonan</span>
+            @if ($applications->hasPages())
+                <span class="flex gap-1.5">
+                    <button type="button" wire:click="previousPage" @disabled($applications->onFirstPage()) class="min-h-9 px-3 rounded-[10px] border border-[#bbd7c6] bg-white font-extrabold text-green-900 hover:bg-[#e8f3ec] disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed {{ $focus }}">‹ Sebelum</button>
+                    <button type="button" wire:click="nextPage" @disabled(! $applications->hasMorePages()) class="min-h-9 px-3 rounded-[10px] border border-[#bbd7c6] bg-white font-extrabold text-green-900 hover:bg-[#e8f3ec] disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-200 disabled:cursor-not-allowed {{ $focus }}">Seterusnya ›</button>
+                </span>
+            @endif
+        </div>
+    </section>
+</div>

@@ -437,6 +437,58 @@ class MeetingForm extends Component
         abort_unless(auth()->user()?->hasRole('pentadbir_urus_setia') && auth()->user()->canUseSystem(), 403);
     }
 
+    /**
+     * Panel Ringkasan (reka bentuk diluluskan 14/12/2026): label, garis masa dan semakan medan wajib
+     * berdasarkan nilai borang semasa. Paparan sahaja; peraturan simpan tidak berubah.
+     */
+    private function summary(?Meeting $meeting): array
+    {
+        $name = $this->meeting_name_id ? MeetingName::withTrashed()->find($this->meeting_name_id) : null;
+        $number = $this->meeting_number_id ? MeetingNumber::withTrashed()->find($this->meeting_number_id) : null;
+        $year = $this->meeting_year_id ? MeetingYear::withTrashed()->find($this->meeting_year_id) : null;
+        $parse = fn (string $value, string $format) => $value !== '' && ($date = \DateTime::createFromFormat($format, $value)) ? Carbon::instance($date) : null;
+
+        $date = $parse($this->meeting_date, 'Y-m-d');
+        $time = $parse($this->meeting_time, 'H:i');
+        $closes = $parse($this->submission_closes_at, 'Y-m-d');
+        $progress = $parse($this->progress_update_deadline, 'Y-m-d');
+        $isActive = $this->is_active === '1';
+
+        // Sama seperti save(): tarikh buka dikekalkan jika mesyuarat sudah aktif, jika tidak hari ini.
+        $opens = $isActive
+            ? ($meeting?->is_active && $meeting->submission_opens_at ? $meeting->submission_opens_at->copy() : today())
+            : $meeting?->submission_opens_at?->copy();
+
+        $timeLabel = $time ? $time->format('g.i') . ($time->hour < 12 ? ' pagi' : ' petang') : null;
+        $agendaText = trim(str_replace("\u{A0}", ' ', html_entity_decode(strip_tags($this->agenda))));
+
+        return [
+            'label' => $name && $number && $year ? "{$name->code} Bil. {$number->number}/{$year->year}" : 'Mesyuarat baharu',
+            'when' => collect([$date ? $date->format('d/m/Y') . ($timeLabel ? ", {$timeLabel}" : '') : null, trim($this->venue) ?: null])->filter()->implode(' · '),
+            'acceptsApplications' => (bool) $name?->accepts_applications,
+            'isActive' => $isActive,
+            'opens' => $opens,
+            'closes' => $closes,
+            'windowDays' => $opens && $closes && $closes->gte($opens) ? (int) $opens->diffInDays($closes) + 1 : null,
+            'progress' => $progress,
+            'date' => $date,
+            'timeLabel' => $timeLabel,
+            'checks' => [
+                'Nama mesyuarat' => (bool) $this->meeting_name_id,
+                'Bil. mesyuarat' => (bool) $this->meeting_number_id,
+                'Tahun' => (bool) $this->meeting_year_id,
+                'Tarikh' => (bool) $date,
+                'Masa' => (bool) $time,
+                'Tempat' => trim($this->venue) !== '',
+                'Status mesyuarat' => in_array($this->is_active, ['1', '0'], true),
+                'Tarikh tutup permohonan' => (bool) $closes,
+                'Tarikh kemaskini kemajuan' => (bool) $progress,
+                'Minit mesyuarat terdahulu' => is_object($this->minutes) || (bool) $meeting?->hasMinutes(),
+                'Agenda mesyuarat' => $agendaText !== '',
+            ],
+        ];
+    }
+
     public function render()
     {
         $meeting = $this->meetingUuid ? Meeting::where('uuid', $this->meetingUuid)->first() : null;
@@ -453,6 +505,8 @@ class MeetingForm extends Component
         return view('livewire.meetings.meeting-form', [
             'meeting' => $meeting,
             'lastRegistered' => $lastRegistered,
+            'summary' => $this->summary($meeting),
+            'recipientCount' => Meeting::notificationRecipients()->count(),
             'meetingNames' => $options(MeetingName::class, $meeting?->meeting_name_id, fn ($query) => $query->ordered()),
             'meetingNumbers' => $options(MeetingNumber::class, $meeting?->meeting_number_id, fn ($query) => $query->orderBy('number')),
             'meetingYears' => $options(MeetingYear::class, $meeting?->meeting_year_id, fn ($query) => $query->orderBy('year')),

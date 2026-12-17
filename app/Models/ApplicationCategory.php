@@ -51,10 +51,18 @@ class ApplicationCategory extends Model implements Auditable
     }
 
     /**
+     * Permohonan yang menggunakan kategori ini (tanpa skop soft delete ditambah).
+     */
+    public function usageQuery(): Builder
+    {
+        return Application::query()->where('application_category', $this->code);
+    }
+
+    /**
      * Telah digunakan oleh mana-mana permohonan (termasuk yang di-soft delete)?
      */
     public function isInUse(): bool
     {
-        return $this->applications()->withTrashed()->exists();
+        return $this->usageQuery()->withTrashed()->exists();
     }
 }

@@ -56,54 +56,14 @@ class ApplicationDecisionService
         User $user,
         ?int $meetingId = null,
     ): ApplicationDecision {
-        $decision = $this->resolveDecision($stage, $decision);
-        $remarks = $this->normaliseRemarks($remarks);
-        $decisionDate = $decisionDate instanceof CarbonInterface ? $decisionDate->toDateString() : $decisionDate;
-
-        Validator::make(['remarks' => $remarks, 'decisionDate' => $decisionDate], [
-            'remarks' => [
-                $decision->requiresRemarks() ? 'required' : 'nullable',
-                'string',
-                'min:' . self::REMARKS_MIN,
-                'max:' . self::REMARKS_MAX,
-            ],
-            'decisionDate' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
-        ], [
-            'remarks.required' => "Ulasan wajib diisi bagi keputusan {$decision->label()} ({$stage->label()}).",
-            'remarks.min' => 'Ulasan hendaklah sekurang-kurangnya ' . self::REMARKS_MIN . ' aksara.',
-            'remarks.max' => 'Ulasan tidak boleh melebihi ' . self::REMARKS_MAX . ' aksara.',
-            'decisionDate.required' => 'Tarikh keputusan wajib diisi.',
-            'decisionDate.date_format' => 'Tarikh keputusan tidak sah.',
-            'decisionDate.before_or_equal' => 'Tarikh keputusan tidak boleh melebihi tarikh semasa.',
-        ])->validate();
+        [$decision, $remarks, $decisionDate] = $this->validatedInput($stage, $decision, $remarks, $decisionDate);
 
         $record = DB::transaction(function () use ($application, $stage, $decision, $remarks, $decisionDate, $user, $meetingId) {
             $locked = Application::withTrashed()->lockForUpdate()->findOrFail($application->id);
             $actor = User::findOrFail($user->id); // peranan & status akaun terkini
-
-            // PP4.3A: permohonan yang telah dipadam tidak boleh diputuskan (penolakan kebenaran yang jelas, bukan 404).
-            if ($locked->trashed()) {
-                throw new AuthorizationException('Permohonan ini telah dipadam dan tidak boleh diputuskan.');
-            }
-
-            $ability = $stage === DecisionStage::PreJtict ? 'decidePreJtict' : 'decideJtict';
             $target = $decision->targetStatus();
 
-            // PP4.3A: bagi JTICT, halangan mesyuarat (belum berlangsung / tidak selaras) dipulangkan dengan sebab
-            // yang jelas apabila pengguna & permohonan selainnya layak; polisi decideJtict() menyemak syarat yang sama.
-            if ($stage === DecisionStage::Jtict && ($reason = $this->jtictMeetingReason($locked, $actor))) {
-                throw ValidationException::withMessages(['meetingId' => $reason]);
-            }
-
-            if ($actor->cannot($ability, $locked)
-                || $locked->statusEnum() !== $stage->requiredStatus()
-                || ! $locked->statusEnum()->canTransitionTo($target)) {
-                throw new AuthorizationException("Keputusan {$stage->label()} tidak boleh direkodkan bagi permohonan ini pada status semasa.");
-            }
-
-            $meeting = $stage === DecisionStage::PreJtict
-                ? $this->validatePreJtict($locked, $decision, $decisionDate, $meetingId)
-                : $this->validateJtict($locked, $decisionDate, $meetingId);
+            $meeting = $this->assertDecidable($locked, $stage, $decision, $decisionDate, $actor, $meetingId);
 
             $record = ApplicationDecision::create([
                 'application_id' => $locked->id,
@@ -132,6 +92,84 @@ class ApplicationDecisionService
         $this->notifyDecision($application, $record);
 
         return $record;
+    }
+
+    /**
+     * Semakan awal sebelum dialog pengesahan (reka bentuk Rekod Pra JTICT / JTICT, 15/12/2026): peraturan yang sama
+     * dengan decide() tetapi tanpa menyimpan apa-apa. decide() tetap menyemak semula dalam transaksi.
+     *
+     * @throws AuthorizationException|ValidationException
+     */
+    public function precheck(
+        Application $application,
+        DecisionStage $stage,
+        Decision|string|null $decision,
+        ?string $remarks,
+        CarbonInterface|string|null $decisionDate,
+        User $user,
+    ): void {
+        [$decision, , $decisionDate] = $this->validatedInput($stage, $decision, $remarks, $decisionDate);
+
+        $this->assertDecidable(Application::withTrashed()->findOrFail($application->id), $stage, $decision, $decisionDate, User::findOrFail($user->id), null);
+    }
+
+    /**
+     * @return array{0: Decision, 1: ?string, 2: ?string}
+     */
+    private function validatedInput(DecisionStage $stage, Decision|string|null $decision, ?string $remarks, CarbonInterface|string|null $decisionDate): array
+    {
+        $decision = $this->resolveDecision($stage, $decision);
+        $remarks = $this->normaliseRemarks($remarks);
+        $decisionDate = $decisionDate instanceof CarbonInterface ? $decisionDate->toDateString() : $decisionDate;
+
+        Validator::make(['remarks' => $remarks, 'decisionDate' => $decisionDate], [
+            'remarks' => [
+                $decision->requiresRemarks() ? 'required' : 'nullable',
+                'string',
+                'min:' . self::REMARKS_MIN,
+                'max:' . self::REMARKS_MAX,
+            ],
+            'decisionDate' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+        ], [
+            'remarks.required' => "Ulasan wajib diisi bagi keputusan {$decision->label()} ({$stage->label()}).",
+            'remarks.min' => 'Ulasan hendaklah sekurang-kurangnya ' . self::REMARKS_MIN . ' aksara.',
+            'remarks.max' => 'Ulasan tidak boleh melebihi ' . self::REMARKS_MAX . ' aksara.',
+            'decisionDate.required' => 'Tarikh keputusan wajib diisi.',
+            'decisionDate.date_format' => 'Tarikh keputusan tidak sah.',
+            'decisionDate.before_or_equal' => 'Tarikh keputusan tidak boleh melebihi tarikh semasa.',
+        ])->validate();
+
+        return [$decision, $remarks, $decisionDate];
+    }
+
+    /**
+     * Semua syarat kebenaran, status, mesyuarat dan tarikh bagi satu keputusan; memulangkan mesyuarat yang direkod.
+     */
+    private function assertDecidable(Application $application, DecisionStage $stage, Decision $decision, ?string $decisionDate, User $actor, ?int $meetingId): ?Meeting
+    {
+        // PP4.3A: permohonan yang telah dipadam tidak boleh diputuskan (penolakan kebenaran yang jelas, bukan 404).
+        if ($application->trashed()) {
+            throw new AuthorizationException('Permohonan ini telah dipadam dan tidak boleh diputuskan.');
+        }
+
+        $ability = $stage === DecisionStage::PreJtict ? 'decidePreJtict' : 'decideJtict';
+        $target = $decision->targetStatus();
+
+        // PP4.3A: bagi JTICT, halangan mesyuarat (belum berlangsung / tidak selaras) dipulangkan dengan sebab
+        // yang jelas apabila pengguna & permohonan selainnya layak; polisi decideJtict() menyemak syarat yang sama.
+        if ($stage === DecisionStage::Jtict && ($reason = $this->jtictMeetingReason($application, $actor))) {
+            throw ValidationException::withMessages(['meetingId' => $reason]);
+        }
+
+        if ($actor->cannot($ability, $application)
+            || $application->statusEnum() !== $stage->requiredStatus()
+            || ! $application->statusEnum()->canTransitionTo($target)) {
+            throw new AuthorizationException("Keputusan {$stage->label()} tidak boleh direkodkan bagi permohonan ini pada status semasa.");
+        }
+
+        return $stage === DecisionStage::PreJtict
+            ? $this->validatePreJtict($application, $decision, $decisionDate, $meetingId)
+            : $this->validateJtict($application, $decisionDate, $meetingId);
     }
 
     /**

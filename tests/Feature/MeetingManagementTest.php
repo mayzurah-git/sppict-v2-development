@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Livewire\Meetings\MeetingForm;
 use App\Livewire\Meetings\MeetingList;
 use App\Livewire\Meetings\MeetingNameManagement;
+use App\Livewire\Meetings\MeetingNumberManagement;
+use App\Livewire\Meetings\MeetingYearManagement;
 use App\Models\Agency;
 use App\Models\Application;
 use App\Models\Meeting;
@@ -391,6 +393,256 @@ class MeetingManagementTest extends TestCase
 
         $this->assertNotSoftDeleted('meetings', ['id' => $linked->id]);
         $this->assertSoftDeleted('meetings', ['id' => $unused->id]);
+    }
+
+    public function test_list_design_shows_open_window_banner_tabs_and_blocked_delete(): void
+    {
+        $open = $this->createMeeting(['meeting_number_id' => $this->number(1)->id]);
+        $this->linkApplication($open);
+        $this->linkApplication($open);
+        $past = $this->createMeeting([
+            'meeting_number_id' => $this->number(2)->id,
+            'meeting_date' => today()->subDays(40),
+            'submission_opens_at' => today()->subDays(70),
+            'submission_closes_at' => today()->subDays(55),
+            'is_active' => false,
+            'minutes_file_path' => null,
+        ]);
+
+        Livewire::actingAs($this->urusSetia)->test(MeetingList::class)
+            ->assertSee('Permohonan dibuka')
+            ->assertSee('10 hari lagi')
+            ->assertSee('permohonan diterima')
+            ->assertSee('Akan datang')
+            ->assertSee('Telah berlangsung')
+            ->assertSee('Dibuka')
+            ->assertSee('Ditutup')
+            ->assertSee('Belum dimuat naik')
+            ->assertSee('Mempunyai 2 permohonan projek; tetapkan Tidak Aktif dalam Kemaskini')
+            ->assertSee('Tiada permohonan projek dikaitkan')
+            ->assertViewHas('counts', ['1' => 1, '0' => 1, '' => 2])
+            ->assertViewHas('current', fn ($current) => $current['meeting']->is($open) && $current['applications'] === 2)
+            ->call('setStatusFilter', '0')
+            ->assertSet('status', '0')
+            ->assertViewHas('meetings', fn ($meetings) => $meetings->pluck('id')->all() === [$past->id])
+            ->call('setStatusFilter', 'bukan')
+            ->assertSet('status', '');
+    }
+
+    public function test_delete_dialog_confirms_unused_meeting_only(): void
+    {
+        $linked = $this->createMeeting(['meeting_number_id' => $this->number(1)->id]);
+        $this->linkApplication($linked)->delete();
+        $unused = $this->createMeeting(['meeting_number_id' => $this->number(2)->id, 'is_active' => false]);
+
+        Livewire::actingAs($this->urusSetia)->test(MeetingList::class)
+            ->call('confirmDelete', $linked->uuid)->assertSet('deletingUuid', null)
+            ->call('confirmDelete', $unused->uuid)->assertSet('deletingUuid', $unused->uuid)
+            ->assertSee('Padam mesyuarat?')
+            ->call('cancelDelete')->assertSet('deletingUuid', null)
+            ->call('confirmDelete', $unused->uuid)
+            ->call('delete', $unused->uuid)
+            ->assertSet('deletingUuid', null);
+
+        $this->assertSoftDeleted('meetings', ['id' => $unused->id]);
+        $this->assertNotSoftDeleted('meetings', ['id' => $linked->id]);
+    }
+
+    public function test_no_banner_when_no_jtict_window_is_open(): void
+    {
+        $this->createMeeting(['submission_opens_at' => today()->addDays(5), 'submission_closes_at' => today()->addDays(15)]);
+
+        Livewire::actingAs($this->urusSetia)->test(MeetingList::class)
+            ->assertDontSee('Permohonan dibuka')
+            ->assertSee('Belum dibuka');
+    }
+
+    public function test_form_design_shows_summary_timeline_and_checklist(): void
+    {
+        $component = Livewire::actingAs($this->urusSetia)->test(MeetingForm::class)
+            ->assertSee('Mesyuarat baharu')
+            ->assertSee('1/11') // Status mesyuarat lalai Aktif
+            ->assertSee('Terima permohonan projek')
+            ->assertSee('Tidak menerima permohonan');
+
+        $this->fillForm($component)
+            ->assertSee('JTICTNS Bil. 1/2026')
+            ->assertSee('11/11')
+            ->assertSee('Permohonan dibuka')
+            ->assertSee(today()->format('d/m/Y') . ' (hari ini, apabila disimpan)')
+            ->assertSee('tempoh 15 hari')
+            ->assertSee('Hanya satu mesyuarat JTICT boleh menerima permohonan pada satu masa.')
+            ->set('is_active', '0')
+            ->assertSee('Permohonan belum dibuka')
+            ->set('meeting_name_id', (string) $this->jpict->id)
+            ->assertDontSee('Tutup permohonan')
+            ->assertSee('Mesyuarat JPICT tidak menerima permohonan projek.');
+    }
+
+    public function test_form_shows_notification_recipient_count(): void
+    {
+        $this->createRecipientsScenario();
+
+        Livewire::actingAs($this->urusSetia)->test(MeetingForm::class)
+            ->assertViewHas('recipientCount', Meeting::notificationRecipients()->count())
+            ->assertSee(Meeting::notificationRecipients()->count() . ' pengguna aktif');
+    }
+
+    public function test_meeting_name_page_design_shows_usage_preview_and_tabs(): void
+    {
+        $this->createMeeting(['meeting_number_id' => $this->number(1)->id, 'meeting_date' => '2026-03-10']);
+        $this->createMeeting(['meeting_number_id' => $this->number(2)->id, 'meeting_date' => '2026-06-10']);
+        $this->jpict->update(['is_active' => false]);
+
+        Livewire::actingAs($this->urusSetia)->test(MeetingNameManagement::class)
+            ->assertSee('2 mesyuarat')
+            ->assertSee('Terkini: Bil. 2/2026 (10/06/2026)')
+            ->assertSee('Digunakan oleh 2 mesyuarat; nyahaktif sahaja')
+            ->assertSee('Belum digunakan oleh mana-mana mesyuarat')
+            ->assertSee('Pratonton dalam borang')
+            ->assertSee('1 nama mesyuarat tidak aktif tidak dipaparkan dalam borang.')
+            ->assertSee(route('meetings.numbers'))
+            ->assertViewHas('counts', ['active' => 1, 'inactive' => 1, '' => 2])
+            ->assertViewHas('preview', fn ($preview) => $preview->pluck('code')->all() === ['JTICTNS'])
+            ->call('setStatusFilter', 'inactive')
+            ->assertViewHas('meetingNames', fn ($names) => $names->pluck('code')->all() === ['JPICTNS'])
+            ->call('setStatusFilter', 'bukan')
+            ->assertSet('statusFilter', '');
+    }
+
+    public function test_meeting_name_modal_warns_and_delete_dialog_blocks_used_name(): void
+    {
+        $this->createMeeting();
+
+        Livewire::actingAs($this->urusSetia)->test(MeetingNameManagement::class)
+            ->call('openModal', $this->jtict->uuid)
+            ->set('accepts_applications', false)
+            ->assertSee('Mesyuarat JTICTNS tidak lagi dianggap JTICT')
+            ->set('is_active', false)
+            ->assertSee('Nama ini tidak lagi boleh dipilih untuk mesyuarat baharu. 1 mesyuarat sedia ada kekal.')
+            ->call('closeModal')
+            ->call('openModal', $this->jpict->uuid)
+            ->set('accepts_applications', true)
+            ->assertSee('Mesyuarat JPICTNS akan menerima permohonan projek.')
+            ->call('closeModal')
+            ->call('confirmDelete', $this->jtict->uuid)->assertSet('deletingUuid', null)
+            ->call('confirmDelete', $this->jpict->uuid)->assertSet('deletingUuid', $this->jpict->uuid)
+            ->assertSee('Padam nama mesyuarat?')
+            ->call('cancelDelete')->assertSet('deletingUuid', null)
+            ->call('delete', $this->jpict->uuid)
+            ->assertSet('deletingUuid', null);
+
+        $this->assertSoftDeleted('meeting_names', ['id' => $this->jpict->id]);
+        $this->assertNotSoftDeleted('meeting_names', ['id' => $this->jtict->id]);
+    }
+
+    public function test_meeting_number_page_design_shows_usage_next_number_and_preview(): void
+    {
+        $this->createMeeting(['meeting_date' => '2026-03-10']);
+        $this->createMeeting(['meeting_name_id' => $this->jpict->id, 'meeting_date' => '2026-06-10']);
+        $this->number(6)->update(['is_active' => false]);
+
+        Livewire::actingAs($this->urusSetia)->test(MeetingNumberManagement::class)
+            ->assertSee('2 mesyuarat')
+            ->assertSee('Terkini: JPICTNS Bil. 1/2026 (10/06/2026)')
+            ->assertSee('Digunakan oleh 2 mesyuarat; nyahaktif sahaja')
+            ->assertSee('Belum digunakan oleh mana-mana mesyuarat')
+            ->assertSee('Tambah Bil. 7')
+            ->assertSee('1 bilangan tidak aktif tidak dipaparkan dalam borang.')
+            ->assertSee(route('meetings.names'))
+            ->assertViewHas('counts', ['active' => 5, 'inactive' => 1, '' => 6])
+            ->assertViewHas('usage', fn ($usage) => $usage[$this->number(1)->id]['names']->all() === ['JPICTNS', 'JTICTNS'])
+            ->assertViewHas('preview', fn ($preview) => $preview->all() === [1, 2, 3, 4, 5])
+            ->call('setStatusFilter', 'inactive')
+            ->assertViewHas('meetingNumbers', fn ($numbers) => $numbers->pluck('number')->all() === [6])
+            ->call('setStatusFilter', 'bukan')
+            ->assertSet('statusFilter', '');
+    }
+
+    public function test_meeting_number_modal_warns_and_delete_dialog_blocks_used_number(): void
+    {
+        $this->createMeeting();
+
+        Livewire::actingAs($this->urusSetia)->test(MeetingNumberManagement::class)
+            ->call('openModal')
+            ->assertSet('number', 7)
+            ->assertSee('JTICTNS Bil. 7/2026')
+            ->set('number', 2)
+            ->assertSee('Bilangan Mesyuarat ini telah wujud.')
+            ->call('closeModal')
+            ->call('openModal', $this->number(1)->uuid)
+            ->set('number', 9)
+            ->assertSee('1 mesyuarat sedia ada akan dipaparkan sebagai Bil. 9 (bukan lagi Bil. 1).')
+            ->set('is_active', false)
+            ->assertSee('Bilangan ini tidak lagi boleh dipilih untuk mesyuarat baharu. 1 mesyuarat sedia ada kekal.')
+            ->call('closeModal')
+            ->call('confirmDelete', $this->number(1)->uuid)->assertSet('deletingUuid', null)
+            ->call('confirmDelete', $this->number(5)->uuid)->assertSet('deletingUuid', $this->number(5)->uuid)
+            ->assertSee('Padam bilangan mesyuarat?')
+            ->call('cancelDelete')->assertSet('deletingUuid', null)
+            ->call('delete', $this->number(5)->uuid)
+            ->assertSet('deletingUuid', null);
+
+        $this->assertSoftDeleted('meeting_numbers', ['number' => 5]);
+        $this->assertNotSoftDeleted('meeting_numbers', ['number' => 1]);
+    }
+
+    public function test_meeting_year_page_design_shows_usage_checks_and_preview(): void
+    {
+        $this->travelTo('2026-12-14 09:00');
+        $this->createMeeting(['meeting_date' => '2026-03-10']);
+        $this->createMeeting(['meeting_name_id' => $this->jpict->id, 'meeting_date' => '2026-06-10']);
+        MeetingYear::create(['year' => 2025, 'is_active' => false]);
+
+        Livewire::actingAs($this->urusSetia)->test(MeetingYearManagement::class)
+            ->assertSee('2 mesyuarat')
+            ->assertSee('Terkini: JPICTNS Bil. 1/2026 (10/06/2026)')
+            ->assertSee('Tahun semasa')
+            ->assertSee('Digunakan oleh 2 mesyuarat; nyahaktif sahaja')
+            ->assertSee('Belum digunakan oleh mana-mana mesyuarat')
+            ->assertSee('Tahun semasa (2026) aktif')
+            ->assertSee('Tahun hadapan (2027) belum didaftarkan')
+            ->assertSee('Mesyuarat tahun 2027 tidak dapat didaftarkan sehingga tahun ini ditambah.')
+            ->assertSee('Tambah tahun 2027')
+            ->assertSee('1 tahun tidak aktif tidak dipaparkan dalam borang.')
+            ->assertDontSee('Siri mesyuarat')
+            ->assertViewHas('counts', ['active' => 1, 'inactive' => 1, '' => 2])
+            ->assertViewHas('preview', fn ($preview) => $preview->all() === [2026])
+            ->call('setStatusFilter', 'inactive')
+            ->assertViewHas('meetingYears', fn ($years) => $years->pluck('year')->all() === [2025])
+            ->call('setStatusFilter', 'bukan')
+            ->assertSet('statusFilter', '');
+    }
+
+    public function test_meeting_year_modal_warns_and_delete_dialog_blocks_used_year(): void
+    {
+        $this->travelTo('2026-12-14 09:00');
+        $this->createMeeting();
+        $unused = MeetingYear::create(['year' => 2027]);
+
+        Livewire::actingAs($this->urusSetia)->test(MeetingYearManagement::class)
+            ->call('openModal')
+            ->assertSet('year', 2028)
+            ->assertSee('JTICTNS Bil. 1/2028')
+            ->set('year', 2027)
+            ->assertSee('Tahun Mesyuarat ini telah wujud.')
+            ->call('closeModal')
+            ->call('openModal', $this->year->uuid)
+            ->set('year', 2030)
+            ->assertSee('1 mesyuarat sedia ada akan dipaparkan sebagai tahun 2030 (bukan lagi 2026).')
+            ->set('year', 2026)
+            ->set('is_active', false)
+            ->assertSee('Tahun ini tidak lagi boleh dipilih untuk mesyuarat baharu. 1 mesyuarat sedia ada kekal. Ini tahun semasa: mesyuarat baharu tahun 2026 tidak dapat didaftarkan.')
+            ->call('closeModal')
+            ->call('confirmDelete', $this->year->uuid)->assertSet('deletingUuid', null)
+            ->call('confirmDelete', $unused->uuid)->assertSet('deletingUuid', $unused->uuid)
+            ->assertSee('Padam tahun mesyuarat?')
+            ->call('cancelDelete')->assertSet('deletingUuid', null)
+            ->call('delete', $unused->uuid)
+            ->assertSet('deletingUuid', null);
+
+        $this->assertSoftDeleted('meeting_years', ['id' => $unused->id]);
+        $this->assertNotSoftDeleted('meeting_years', ['id' => $this->year->id]);
     }
 
     public function test_master_data_in_use_cannot_be_deleted(): void

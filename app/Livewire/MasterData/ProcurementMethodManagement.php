@@ -18,6 +18,6 @@ class ProcurementMethodManagement extends MasterDataManagement
 
     protected function description(): string
     {
-        return 'Senarai kaedah perolehan untuk pilihan dalam borang Permohonan Projek (Fasa 2).';
+        return 'Pilihan kaedah perolehan dalam borang Permohonan Projek (Fasa 2), dipaparkan kepada pemohon mengikut susunan di bawah.';
     }
 }

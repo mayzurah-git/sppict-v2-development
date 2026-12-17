@@ -33,19 +33,19 @@
     $listUrl = fn (\App\Enums\ApplicationStatus $status) => route('dashboard', ['status' => $status->value]) . '#senarai-permohonan';
     $actionCards = array_values(array_filter([
         ['title' => 'Semakan Permohonan', 'count' => $statusCounts[\App\Enums\ApplicationStatus::Submitted->value] ?? 0, 'unit' => 'permohonan',
-            'desc' => 'Dihantar oleh agensi, menunggu semakan kelengkapan.', 'cta' => 'Semak permohonan',
+            'desc' => 'Menunggu semakan kelengkapan.', 'cta' => 'Semak permohonan',
             'href' => $listUrl(\App\Enums\ApplicationStatus::Submitted), 'tone' => 'bg-blue-100 text-blue-800', 'ink' => 'text-blue-800', 'ring' => 'hover:border-blue-700',
             'icon' => 'M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2ZM9 14l2 2 4-4'],
         $preJtictPending === null ? null : ['title' => 'Keputusan Pra JTICT', 'count' => $preJtictPending, 'unit' => 'permohonan',
-            'desc' => 'Lengkap, menunggu keputusan Pra JTICT direkodkan.', 'cta' => 'Rekod keputusan',
+            'desc' => 'Menunggu keputusan Pra JTICT.', 'cta' => 'Rekod keputusan',
             'href' => route('pre-jtict.index'), 'tone' => 'bg-cyan-100 text-cyan-800', 'ink' => 'text-cyan-800', 'ring' => 'hover:border-cyan-700',
             'icon' => 'M12 3v18M5 7h14M5 7l-3 7a4 4 0 0 0 6 0ZM19 7l-3 7a4 4 0 0 0 6 0Z'],
         ['title' => 'Keputusan JTICT', 'count' => $statusCounts[\App\Enums\ApplicationStatus::InJtict->value] ?? 0, 'unit' => 'permohonan',
-            'desc' => 'Dalam Proses JTICT, menunggu keputusan mesyuarat.', 'cta' => 'Rekod keputusan',
+            'desc' => 'Menunggu keputusan mesyuarat JTICT.', 'cta' => 'Rekod keputusan',
             'href' => route('jtict.index'), 'tone' => 'bg-indigo-100 text-indigo-800', 'ink' => 'text-indigo-800', 'ring' => 'hover:border-indigo-700',
             'icon' => 'M3 21h18M5 21V10M19 21V10M9 21V10M15 21V10M2 10l10-6 10 6Z'],
         ['title' => 'Pendaftaran Pengguna', 'count' => $pendingCount, 'unit' => 'menunggu',
-            'desc' => 'Pendaftaran sendiri menunggu kelulusan Urus Setia.', 'cta' => 'Semak pendaftaran',
+            'desc' => 'Menunggu kelulusan akaun.', 'cta' => 'Semak pendaftaran',
             'href' => route('users.requests'), 'tone' => 'bg-amber-100 text-amber-800', 'ink' => 'text-amber-800', 'ring' => 'hover:border-amber-700',
             'icon' => 'M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6M12.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0'],
     ]));
@@ -140,45 +140,77 @@
     </div>
 </section>
 
-<!-- Kandungan utama -->
-<div class="flex flex-wrap gap-6 items-start">
+<!-- Kandungan utama (reka bentuk padat 24/11/2026): lajur kiri mengalir (senarai + pemantauan) supaya
+     tiada ruang kosong bila senarai pendek; lajur sisi melekat semasa skrol. -->
+@php
+    // Senarai permohonan (status ikut ?status= daripada kad / menu; lalai Dihantar).
+    $listStatus = \App\Enums\ApplicationStatus::tryFrom((string) request()->query('status')) ?? \App\Enums\ApplicationStatus::Submitted;
+    [$listHeading, $listSubheading] = $listStatus === \App\Enums\ApplicationStatus::Submitted
+        ? ['Permohonan untuk Semakan', 'Dihantar oleh agensi, menunggu semakan Urus Setia.']
+        : ['Permohonan ' . $listStatus->label(), $listStatus->description() . '.'];
+@endphp
+<div class="flex flex-wrap gap-5 items-start">
 
-    <!-- Senarai permohonan (status ikut ?status= daripada kad / menu; lalai Dihantar) -->
-    @php($listStatus = \App\Enums\ApplicationStatus::tryFrom((string) request()->query('status')) ?? \App\Enums\ApplicationStatus::Submitted)
-    <section id="senarai-permohonan" class="scroll-mt-6 flex-[999_1_640px] min-w-0 flex flex-col gap-3">
-        <div class="flex flex-col gap-0.5">
-            @if ($listStatus === \App\Enums\ApplicationStatus::Submitted)
-                <h2 class="text-lg font-extrabold">Permohonan untuk Semakan</h2>
-                <span class="text-[13px] text-slate-500">Permohonan projek yang telah dihantar untuk semakan Urus Setia.</span>
-            @else
-                <h2 class="text-lg font-extrabold">Permohonan {{ $listStatus->label() }}</h2>
-                <span class="text-[13px] text-slate-500">{{ $listStatus->description() }}.</span>
-            @endif
-        </div>
-        <livewire:application-list />
-    </section>
+    <div class="flex-[999_1_640px] min-w-0 flex flex-col gap-5">
+        <section id="senarai-permohonan" class="scroll-mt-6">
+            <livewire:application-list :heading="$listHeading" :subheading="$listSubheading" />
+        </section>
 
-    <!-- Lajur sisi -->
-    <aside class="flex-[1_1_320px] min-w-0 flex flex-col gap-5">
+        <!-- SP5: Pemantauan Projek (status, ringkasan agensi, projek lewat) terus di bawah senarai -->
+        <section id="pemantauan-projek" class="scroll-mt-6 flex flex-col gap-3">
+            <div class="flex flex-wrap justify-between items-end gap-2">
+                <div class="flex flex-col gap-0.5">
+                    <h2 class="text-base font-extrabold">Pemantauan Projek</h2>
+                    <span class="text-xs text-slate-500">Status kemajuan projek yang telah Lulus JTICT, semua Jabatan/Agensi.</span>
+                </div>
+                <a href="{{ route('projects.index') }}" class="text-[13px] font-bold text-green-800 hover:underline">Senarai Projek →</a>
+            </div>
+            <livewire:dashboard.project-statistics />
+        </section>
+    </div>
 
-        <section class="bg-white border border-slate-200 rounded-[14px] px-5 py-[18px] flex flex-col gap-3.5">
+    <!-- Lajur sisi (padat, melekat) -->
+    <aside class="flex-[1_1_300px] min-w-0 lg:max-w-[340px] lg:sticky lg:top-4 flex flex-col gap-3.5">
+
+        {{-- Memerlukan tindakan: di atas. --}}
+        @if ($needsOfficer->isNotEmpty())
+            <section aria-labelledby="tajuk-tanpa-pegawai" class="bg-amber-50 border border-amber-200 rounded-[14px] px-4 py-3.5 flex flex-col gap-2">
+                <div class="flex justify-between items-center gap-2">
+                    <h2 id="tajuk-tanpa-pegawai" class="text-sm font-extrabold text-amber-800">Tanpa Pegawai Utama aktif</h2>
+                    <span class="min-w-[22px] h-[22px] px-[7px] rounded-full bg-amber-800 text-white text-xs font-extrabold inline-flex items-center justify-center">{{ $needsOfficer->count() }}</span>
+                </div>
+                <ul class="flex flex-col">
+                    @foreach ($needsOfficer as $app)
+                        <li class="flex justify-between items-center gap-2.5 py-[7px] border-t border-amber-200 text-[13px]">
+                            <span class="flex flex-col min-w-0">
+                                <strong>{{ $app->reference_number }}</strong>
+                                <span class="text-amber-900 truncate" title="{{ $app->title }}">{{ $app->title }}@if ($app->agency) · {{ $app->agency->code }}@endif</span>
+                            </span>
+                            <a href="{{ route('application.view', $app->uuid) }}" class="flex-none font-extrabold text-amber-800 hover:underline" aria-label="Lantik Pegawai Utama bagi {{ $app->reference_number }}">Lantik</a>
+                        </li>
+                    @endforeach
+                </ul>
+            </section>
+        @endif
+
+        <section aria-labelledby="tajuk-mesyuarat-datang" class="bg-white border border-slate-200 rounded-[14px] px-4 py-3.5 flex flex-col gap-2.5">
             <div class="flex justify-between items-center gap-2">
-                <h2 class="text-base font-extrabold">Mesyuarat Akan Datang</h2>
+                <h2 id="tajuk-mesyuarat-datang" class="text-sm font-extrabold">Mesyuarat Akan Datang</h2>
                 <a href="{{ route('meetings.index') }}" class="text-[13px] font-bold text-green-900 hover:underline">Senarai</a>
             </div>
             @forelse ($upcomingMeetings as $meeting)
-                <div class="flex gap-3.5 items-center">
+                <div class="flex gap-3 items-center">
                     <span @class([
-                        'flex-none w-[52px] h-14 rounded-[10px] flex flex-col items-center justify-center gap-0.5',
+                        'flex-none w-11 h-12 rounded-[10px] flex flex-col items-center justify-center',
                         'bg-brand-dark text-white' => $loop->first,
                         'bg-slate-200 text-slate-900' => ! $loop->first,
                     ])>
-                        <span @class(['text-[11px] font-bold uppercase', 'text-amber-400' => $loop->first, 'text-slate-600' => ! $loop->first])>{{ $meeting->meeting_date->translatedFormat('M') }}</span>
-                        <span class="text-xl leading-none font-black">{{ $meeting->meeting_date->format('d') }}</span>
+                        <span @class(['text-[10px] font-bold uppercase', 'text-amber-400' => $loop->first, 'text-slate-600' => ! $loop->first])>{{ $meeting->meeting_date->translatedFormat('M') }}</span>
+                        <span class="text-lg leading-none font-black">{{ $meeting->meeting_date->format('d') }}</span>
                     </span>
-                    <span class="flex flex-col gap-0.5 min-w-0">
-                        <strong class="text-sm">{{ $meeting->label() }}</strong>
-                        <span class="text-[13px] text-slate-500">{{ collect([$meeting->meeting_time ? $meeting->meetingTimeLabel() : null, $meeting->venue])->filter()->implode(' · ') ?: 'Masa dan tempat belum ditetapkan' }}</span>
+                    <span class="flex flex-col min-w-0">
+                        <strong class="text-[13px]">{{ $meeting->label() }}</strong>
+                        <span class="text-xs text-slate-500 truncate">{{ collect([$meeting->meeting_time ? $meeting->meetingTimeLabel() : null, $meeting->venue])->filter()->implode(' · ') ?: 'Masa dan tempat belum ditetapkan' }}</span>
                     </span>
                 </div>
             @empty
@@ -186,55 +218,20 @@
             @endforelse
         </section>
 
-        {{-- Pra JTICT & pendaftaran pengguna kini kad tindakan di atas; hanya amaran Pegawai Utama kekal di sini. --}}
-        @if ($needsOfficer->isNotEmpty())
-            <section aria-label="Tanpa Pegawai Utama aktif" class="bg-amber-50 border border-amber-200 rounded-[14px] px-[18px] py-4 flex flex-col gap-2.5">
-                <div class="flex justify-between items-center gap-2">
-                    <strong class="text-sm text-amber-800">Tanpa Pegawai Utama aktif</strong>
-                    <span class="min-w-6 h-6 px-2 rounded-full bg-amber-800 text-white text-xs font-extrabold inline-flex items-center justify-center">{{ $needsOfficer->count() }}</span>
-                </div>
-                <p class="text-xs text-amber-900">Pegawai Utama telah bertukar keluar agensi, akaunnya dipadam, atau belum dilantik.</p>
-                <ul class="flex flex-col gap-2">
-                    @foreach ($needsOfficer as $app)
-                        <li class="flex justify-between items-center gap-2.5 text-[13px]">
-                            <span class="flex flex-col gap-px min-w-0">
-                                <strong>{{ $app->reference_number }}</strong>
-                                <span class="text-amber-900 truncate" title="{{ $app->title }}">{{ $app->title }}@if ($app->agency) · {{ $app->agency->code }}@endif</span>
-                            </span>
-                            <a href="{{ route('application.view', $app->uuid) }}" class="flex-none text-[13px] font-bold text-amber-800 hover:underline">Tambah Pegawai</a>
-                        </li>
-                    @endforeach
-                </ul>
-            </section>
-        @endif
-
-        <section class="bg-white border border-slate-200 rounded-[14px] px-5 py-[18px] flex flex-col gap-3">
-            <h2 class="text-base font-extrabold">Pautan Pantas</h2>
-            <div class="grid grid-cols-2 gap-2.5">
-                @foreach ([
-                    ['label' => 'Agensi', 'href' => route('admin.agencies'), 'icon' => 'M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6'],
-                    ['label' => 'Senarai Pengguna', 'href' => route('users.index'), 'icon' => 'M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6M12.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0'],
-                    ['label' => 'Daftar Pengguna', 'href' => route('users.create'), 'icon' => 'M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6M12.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0'],
-                    ['label' => 'Master Data', 'href' => route('master-data.application-categories'), 'icon' => 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'],
-                ] as $shortcut)
-                    <a href="{{ $shortcut['href'] }}" class="flex items-center gap-3 p-3 min-h-11 rounded-[10px] border border-slate-200 bg-white text-slate-900 hover:border-green-900 transition">
-                        <svg aria-hidden="true" class="flex-none w-5 h-5 text-green-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{ $shortcut['icon'] }}" /></svg>
-                        <span class="text-[13px] font-bold">{{ $shortcut['label'] }}</span>
-                    </a>
-                @endforeach
-            </div>
-        </section>
+        <nav aria-labelledby="tajuk-pautan-pantas" class="bg-white border border-slate-200 rounded-[14px] p-2">
+            <h2 id="tajuk-pautan-pantas" class="mx-2 mt-1.5 mb-1 text-sm font-extrabold">Pautan Pantas</h2>
+            @foreach ([
+                ['label' => 'Agensi', 'href' => route('admin.agencies'), 'icon' => 'M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6'],
+                ['label' => 'Senarai Pengguna', 'href' => route('users.index'), 'icon' => 'M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6M12.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0'],
+                ['label' => 'Daftar Pengguna', 'href' => route('users.create'), 'icon' => 'M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6M12.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0'],
+                ['label' => 'Master Data', 'href' => route('master-data.application-categories'), 'icon' => 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'],
+            ] as $shortcut)
+                <a href="{{ $shortcut['href'] }}" class="flex items-center gap-2.5 min-h-10 px-2 rounded-lg text-[13px] font-bold text-slate-900 hover:bg-green-50 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+                    <svg aria-hidden="true" class="flex-none w-[18px] h-[18px] text-green-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{ $shortcut['icon'] }}" /></svg>
+                    <span class="flex-1">{{ $shortcut['label'] }}</span>
+                    <span aria-hidden="true" class="text-slate-400">›</span>
+                </a>
+            @endforeach
+        </nav>
     </aside>
 </div>
-
-<!-- SP5: Pemantauan Projek (status, ringkasan agensi, projek lewat) -->
-<section id="pemantauan-projek" class="scroll-mt-6 flex flex-col gap-3">
-    <div class="flex flex-wrap justify-between items-end gap-2">
-        <div class="flex flex-col gap-0.5">
-            <h2 class="text-lg font-extrabold">Pemantauan Projek</h2>
-            <span class="text-[13px] text-slate-500">Status kemajuan projek yang telah Lulus JTICT, semua Jabatan/Agensi.</span>
-        </div>
-        <a href="{{ route('projects.index') }}" class="text-[13px] font-bold text-green-800 hover:underline">Senarai Projek →</a>
-    </div>
-    <livewire:dashboard.project-statistics />
-</section>

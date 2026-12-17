@@ -18,6 +18,6 @@ class ApplicationCategoryManagement extends MasterDataManagement
 
     protected function description(): string
     {
-        return 'Senarai kategori permohonan untuk pilihan dalam borang Permohonan Projek (Fasa 1).';
+        return 'Pilihan kategori dalam borang Permohonan Projek (Fasa 1), dipaparkan kepada pemohon mengikut susunan di bawah.';
     }
 }

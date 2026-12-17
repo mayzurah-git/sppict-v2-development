@@ -142,7 +142,7 @@ class JtictDecisionTest extends TestCase
 
         Livewire::actingAs($this->urusSetia)->test(ViewApplication::class, ['uuid' => $scheduled->uuid])
             ->assertSee('Keputusan Mesyuarat JTICT belum boleh direkodkan')
-            ->assertDontSeeHtml('openJtictModal')
+            ->assertDontSeeHtml('chooseJtict')
             ->call('openJtictModal', Decision::Approved->value)
             ->assertForbidden();
 
@@ -342,26 +342,38 @@ class JtictDecisionTest extends TestCase
         $this->assertSame([$scheduled->id], Application::scheduledForJtict()->pluck('id')->all());
         $this->assertSame([$manual->id], Application::needsManualJtictReview()->pluck('id')->all());
 
+        // Reka bentuk 15/12/2026: tab kumpulan, lalai Sedia diputuskan
         $component = Livewire::actingAs($this->urusSetia)->test(JtictList::class)
-            ->assertSeeInOrder(['Sedia Diputuskan (1)', 'Projek Sedia Diputuskan', 'Menunggu Mesyuarat (1)', 'Projek Menunggu Mesyuarat', 'Perlu Semakan Manual (1)', 'Projek Semakan Manual'])
-            ->assertSee(today()->addDays(7)->format('d/m/Y'))
-            ->assertSee('lebih awal daripada tarikh keputusan Pra JTICT Diterima')
+            ->assertSeeHtmlInOrder(['Sedia diputuskan', '>1</span>', 'Menunggu mesyuarat', '>1</span>', 'Perlu semakan manual', '>1</span>'])
+            ->assertSee('Projek Sedia Diputuskan')
+            ->assertDontSee('Projek Menunggu Mesyuarat')
+            ->assertDontSee('Projek Semakan Manual')
             ->assertDontSee('Projek Tanpa Mesyuarat')
             ->assertDontSee('Projek Telah Diputuskan');
 
-        // Hanya bahagian Sedia Diputuskan mempunyai tindakan rekod keputusan
-        $this->assertSame(1, substr_count($component->html(), 'Semak &amp; Rekod Keputusan'));
+        // Hanya kumpulan Sedia diputuskan mempunyai tindakan rekod keputusan
+        $this->assertSame(1, substr_count($component->html(), '>Rekod keputusan</a>'));
 
-        // Penapis mengikut Mesyuarat JTICT
-        $component->set('meeting', (string) $scheduled->jtict_meeting_id)
+        $component->call('setTab', 'waiting')
             ->assertSee('Projek Menunggu Mesyuarat')
+            ->assertSee(today()->addDays(7)->format('d/m/Y'))
             ->assertDontSee('Projek Sedia Diputuskan')
-            ->assertDontSee('Projek Semakan Manual');
+            ->assertDontSeeHtml('>Rekod keputusan</a>');
+
+        $component->call('setTab', 'manual')
+            ->assertSee('Projek Semakan Manual')
+            ->assertSee('lebih awal daripada tarikh keputusan Pra JTICT Diterima')
+            ->assertDontSeeHtml('>Rekod keputusan</a>');
+
+        // Penapis mengikut Mesyuarat JTICT (kad mesyuarat)
+        $component->call('setTab', 'waiting')->call('setMeeting', (string) $scheduled->jtict_meeting_id)
+            ->assertSee('Projek Menunggu Mesyuarat')
+            ->assertSeeHtmlInOrder(['Sedia diputuskan', '>0</span>', 'Menunggu mesyuarat', '>1</span>', 'Perlu semakan manual', '>0</span>']);
 
         // 31: tiada tindakan keputusan bagi kes Perlu Semakan Manual
         Livewire::actingAs($this->urusSetia)->test(ViewApplication::class, ['uuid' => $manual->uuid])
             ->assertSee('Keputusan Mesyuarat JTICT belum boleh direkodkan')
-            ->assertDontSeeHtml('openJtictModal')
+            ->assertDontSeeHtml('chooseJtict')
             ->call('openJtictModal', Decision::Approved->value)
             ->assertForbidden();
     }

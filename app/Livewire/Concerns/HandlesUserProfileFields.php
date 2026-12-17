@@ -178,7 +178,7 @@ trait HandlesUserProfileFields
             : null;
 
         return [
-            'agencies' => Agency::active()->orderBy('name')->get(['id', 'name']),
+            'agencies' => Agency::active()->orderBy('name')->get(['id', 'code', 'name']),
             'positions' => Position::assignable()->orderBy('title')->get(['id', 'title']),
             'serviceScheme' => $position?->serviceScheme,
             'grades' => $position

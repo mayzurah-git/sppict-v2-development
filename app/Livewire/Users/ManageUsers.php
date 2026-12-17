@@ -10,10 +10,12 @@ use App\Models\Agency;
 use App\Models\User;
 use App\Support\RoleChangeAudit;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -27,6 +29,9 @@ use Livewire\WithPagination;
  * - UM11: Urus Setia boleh menyahaktifkan (sebab wajib) dan mengaktifkan semula pengguna dalam skop.
  * - UM13: Jana Semula pautan Tetapkan Kata Laluan bagi pengguna Aktif yang belum pernah log masuk.
  * - Kata laluan dan medan kelulusan tidak diurus di sini.
+ * - Reka bentuk diluluskan 15/12/2026: kad ringkasan (boleh klik), tab Aktif (lalai) / Tidak aktif / Semua,
+ *   amaran awal tiada log masuk >= (tempoh dorman - 1) bulan, amaran Pegawai Bertanggungjawab sebelum simpan /
+ *   nyahaktif, dialog Aktifkan semula dan lencana bilangan Permohonan Pendaftaran.
  */
 #[Layout('layouts.app')]
 class ManageUsers extends Component
@@ -50,9 +55,11 @@ class ManageUsers extends Component
      */
     public const SWITCHABLE_ROLES = ['pengguna_biasa', 'pengurusan'];
 
+    #[Url(as: 'carian', except: '')]
     public string $search = '';
     public string $roleFilter = '';
-    public string $statusFilter = '';
+    public string $statusFilter = 'active'; // active | inactive | '' (Semua)
+    public string $loginFilter = ''; // '' | never | dormant (pengguna Aktif sahaja)
     public string $agencyFilter = '';
     public bool $showModal = false;
 
@@ -60,6 +67,9 @@ class ManageUsers extends Component
     public ?string $userUuid = null;
 
     public string $role = '';
+
+    #[Locked]
+    public ?string $reactivateUuid = null;
 
     public function mount(): void
     {
@@ -84,6 +94,49 @@ class ManageUsers extends Component
     public function updatingAgencyFilter(): void
     {
         $this->resetPage();
+    }
+
+    /** Tab status: membuang penapis log masuk. */
+    public function setStatus(string $status): void
+    {
+        $this->statusFilter = in_array($status, ['active', 'inactive'], true) ? $status : '';
+        $this->loginFilter = '';
+        $this->resetPage();
+    }
+
+    /** Kad ringkasan: Pengguna aktif / Belum pernah log masuk / Tiada log masuk / Tidak aktif. */
+    public function setTile(string $tile): void
+    {
+        [$this->statusFilter, $this->loginFilter] = match ($tile) {
+            'never', 'dormant' => ['active', $tile],
+            'inactive' => ['inactive', ''],
+            default => ['active', ''],
+        };
+        $this->resetPage();
+    }
+
+    public function openReactivate(string $uuid): void
+    {
+        $this->ensureUrusSetia();
+        $this->reactivateUuid = $this->statusManageableUsers()->where('status', UserStatus::Inactive->value)->where('uuid', $uuid)->firstOrFail()->uuid;
+    }
+
+    public function closeReactivate(): void
+    {
+        $this->reactivateUuid = null;
+    }
+
+    public function confirmReactivate(): void
+    {
+        $uuid = (string) $this->reactivateUuid;
+        $this->reactivateUuid = null;
+        $this->reactivate($uuid);
+    }
+
+    /** Had amaran awal (bulan): satu bulan sebelum penyahaktifan automatik (sppict.dormancy.months). */
+    public static function dormancyWarningMonths(): int
+    {
+        return max(1, (int) config('sppict.dormancy.months', 6) - 1);
     }
 
     public function openModal(string $uuid): void
@@ -214,10 +267,12 @@ class ManageUsers extends Component
     {
         // Senarai: pengguna Aktif & Tidak Aktif dalam skop (pending/rejected diurus di Permohonan Pendaftaran).
         $listable = [UserStatus::Active->value, UserStatus::Inactive->value];
+        $dormantBefore = now()->subMonths(self::dormancyWarningMonths());
+        $loginFilter = $this->statusFilter === UserStatus::Active->value ? $this->loginFilter : '';
 
         $users = $this->scopedUsers()
             ->whereIn('status', in_array($this->statusFilter, $listable, true) ? [$this->statusFilter] : $listable)
-            ->with(['agency:id,name', 'positionRelation:id,title', 'grade:id,code', 'roles:id,name', 'statusChanger:id,name'])
+            ->with(['agency:id,code,name', 'positionRelation:id,title', 'grade:id,code', 'roles:id,name', 'statusChanger:id,name'])
             ->when($this->search !== '', function ($query): void {
                 // Dikumpulkan dalam closure supaya `orWhere` tidak memintas skop & penapis peranan.
                 $query->where(function ($query): void {
@@ -231,8 +286,26 @@ class ManageUsers extends Component
                 $query->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', $this->roleFilter));
             })
             ->when(ctype_digit($this->agencyFilter), fn ($query) => $query->where('agency_id', (int) $this->agencyFilter))
+            ->when($loginFilter === 'never', fn ($query) => $query->whereNull('last_login_at'))
+            ->when($loginFilter === 'dormant', fn ($query) => $query->whereNotNull('last_login_at')->where('last_login_at', '<', $dormantBefore))
             ->orderBy('name')
             ->paginate(10);
+
+        // UM13: tarikh pautan Tetapkan Kata Laluan semasa bagi pengguna yang belum pernah log masuk.
+        $setupLinks = DB::table('account_setup_tokens')
+            ->whereIn('email', $users->getCollection()->whereNull('last_login_at')->pluck('email'))
+            ->pluck('created_at', 'email')
+            ->map(fn ($at) => Carbon::parse($at));
+
+        // Kad ringkasan: keseluruhan skop (tidak dipengaruhi carian / penapis).
+        $active = fn () => $this->scopedUsers()->active();
+        $summary = [
+            'active' => $active()->count(),
+            'byRole' => collect(self::EDITABLE_ROLES)->map(fn ($label, $role) => $active()->whereHas('roles', fn ($q) => $q->where('name', $role))->count()),
+            'never' => $active()->whereNull('last_login_at')->count(),
+            'dormant' => $active()->whereNotNull('last_login_at')->where('last_login_at', '<', $dormantBefore)->count(),
+            'inactive' => $this->scopedUsers()->where('status', UserStatus::Inactive->value)->count(),
+        ];
 
         $editing = $this->showModal && $this->userUuid
             ? $this->editableUsers()->where('uuid', $this->userUuid)->first()
@@ -242,10 +315,28 @@ class ManageUsers extends Component
             ->mapWithKeys(fn (string $role) => [$role => self::EDITABLE_ROLES[$role] ?? $role])
             ->all();
 
-        return view('livewire.users.manage-users', $this->profileOptions() + $this->deactivationOptions() + [
+        // Amaran sebelum simpan: Pegawai Bertanggungjawab yang bertukar agensi.
+        $editingOfficerRefs = $editing && $this->agency_id !== '' && (string) $editing->agency_id !== $this->agency_id
+            ? $editing->activeOfficerReferences()
+            : collect();
+
+        $deactivation = $this->deactivationOptions();
+
+        return view('livewire.users.manage-users', $this->profileOptions() + $deactivation + [
             'users' => $users,
+            'setupLinks' => $setupLinks,
+            'setupLinkExpiry' => (int) config('auth.passwords.account_setup.expire', 4320),
+            'summary' => $summary,
+            'dormantMonths' => self::dormancyWarningMonths(),
+            'pendingRegistrations' => User::pending()->count(),
+            'editing' => $editing,
             'roleOptions' => $roleOptions,
             'roleLabels' => self::EDITABLE_ROLES,
+            'editingOfficerRefs' => $editingOfficerRefs,
+            'deactivatingOfficerRefs' => $deactivation['deactivating']?->activeOfficerReferences() ?? collect(),
+            'reactivating' => $this->reactivateUuid
+                ? $this->statusManageableUsers()->where('status', UserStatus::Inactive->value)->where('uuid', $this->reactivateUuid)->with('statusChanger:id,name')->first()
+                : null,
             // Penapis: termasuk agensi tidak aktif yang masih mempunyai pengguna dalam skop.
             'agencyFilterOptions' => Agency::query()
                 ->whereIn('id', $this->scopedUsers()->whereNotNull('agency_id')->select('agency_id'))

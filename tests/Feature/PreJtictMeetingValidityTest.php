@@ -164,7 +164,7 @@ class PreJtictMeetingValidityTest extends TestCase
         Livewire::actingAs($this->urusSetia)->test(ViewApplication::class, ['uuid' => $application->uuid])
             ->assertSee('Keputusan Diterima tidak dibenarkan')
             ->assertSee('telah berlangsung pada ' . today()->subDays(3)->format('d/m/Y'))
-            ->assertSeeHtml('wire:click="openPreJtictModal(\'ACCEPTED\')" disabled')
+            ->assertSeeHtml('wire:click="choosePreJtict(\'ACCEPTED\')" disabled')
             // Payload terus (memintas UI): disekat oleh service, ralat dipaparkan pada medan keputusan
             ->set('showPreJtictModal', true)
             ->set('preJtictDecision', Decision::Accepted->value)
@@ -187,7 +187,7 @@ class PreJtictMeetingValidityTest extends TestCase
 
         Livewire::actingAs($this->urusSetia)->test(ViewApplication::class, ['uuid' => $application->uuid])
             ->assertDontSee('Keputusan Diterima tidak dibenarkan')
-            ->assertDontSeeHtml('wire:click="openPreJtictModal(\'ACCEPTED\')" disabled');
+            ->assertDontSeeHtml('wire:click="choosePreJtict(\'ACCEPTED\')" disabled');
     }
 
     // --- PEMBANTU ---
