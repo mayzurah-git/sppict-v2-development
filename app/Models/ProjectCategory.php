@@ -75,9 +75,16 @@ class ProjectCategory extends Model implements Auditable
      */
     public function isInUse(): bool
     {
-        return ApplicationDetail::withTrashed()
+        return $this->usageQuery()->withTrashed()->exists();
+    }
+
+    /**
+     * Perincian permohonan yang menggunakan kategori ini (FK atau snapshot teks).
+     */
+    public function usageQuery(): Builder
+    {
+        return ApplicationDetail::query()
             ->where(fn ($query) => $query->where('project_category_id', $this->id)
-                ->orWhere('item_category', $this->name))
-            ->exists();
+                ->orWhere('item_category', $this->name));
     }
 }

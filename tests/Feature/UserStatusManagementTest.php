@@ -239,10 +239,22 @@ class UserStatusManagementTest extends TestCase
         $user = $this->userWithRole('pengguna_biasa');
         $this->deactivateDirectly($user, InactiveReason::TransferredOut);
 
-        Livewire::actingAs($actor)->test($component)
-            ->assertSee('Aktifkan Semula')
-            ->call('reactivate', $user->uuid)
-            ->assertSee('telah diaktifkan semula');
+        $test = Livewire::actingAs($actor)->test($component);
+
+        if ($component === ManageUsers::class) {
+            // Reka bentuk 15/12/2026: tab Aktif lalai; Aktifkan semula melalui dialog pengesahan.
+            $test->call('setStatus', 'inactive')
+                ->assertSee('Aktifkan semula')
+                ->call('openReactivate', $user->uuid)
+                ->assertSee('Aktifkan semula akaun?')
+                ->call('confirmReactivate')
+                ->assertSet('reactivateUuid', null)
+                ->assertSee('telah diaktifkan semula');
+        } else {
+            $test->assertSee('Aktifkan Semula')
+                ->call('reactivate', $user->uuid)
+                ->assertSee('telah diaktifkan semula');
+        }
 
         $user->refresh();
         $this->assertSame(UserStatus::Active, $user->status);
@@ -312,6 +324,9 @@ class UserStatusManagementTest extends TestCase
             ->call('openDeactivate', $inactive->uuid)->set('inactiveReason', 'retired')->call('deactivate');
 
         Livewire::actingAs($this->urusSetia)->test(ManageUsers::class)
+            // Tab Aktif lalai (reka bentuk 15/12/2026)
+            ->assertSee('Pegawai Aktif')->assertDontSee('Pegawai Bersara')
+            ->call('setStatus', '')
             ->assertSee('Pegawai Bersara')->assertSee('Tidak Aktif')->assertSee('Bersara')->assertSee($this->urusSetia->name)
             ->set('statusFilter', 'inactive')
             ->assertSee('Pegawai Bersara')->assertDontSee('Pegawai Aktif')

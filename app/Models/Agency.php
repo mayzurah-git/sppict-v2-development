@@ -37,6 +37,12 @@ class Agency extends Model
         return $query->where('is_active', true);
     }
 
+    /** Kategori agensi melalui kod (termasuk kategori tidak aktif / dipadam, supaya nama masih dipaparkan). */
+    public function agencyCategory()
+    {
+        return $this->belongsTo(AgencyCategory::class, 'category', 'code')->withTrashed();
+    }
+
     public function users()
     {
         return $this->hasMany(User::class);
@@ -45,5 +51,10 @@ class Agency extends Model
     public function applications()
     {
         return $this->hasMany(Application::class);
+    }
+
+    public function projects()
+    {
+        return $this->hasMany(Project::class);
     }
 }

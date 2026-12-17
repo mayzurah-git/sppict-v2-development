@@ -4,6 +4,15 @@
         $listTheme = \App\Support\RoleTheme::for(auth()->user());
     @endphp
     <div class="px-5 py-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 border-b border-slate-200">
+        @if ($heading !== '')
+            <div class="flex-1 min-w-[240px] flex flex-col gap-0.5">
+                <h2 class="text-base font-extrabold text-slate-900">
+                    {{ $heading }}
+                    <span class="ms-1 px-2 py-px rounded-full bg-blue-100 text-blue-800 text-xs font-extrabold align-[2px] tabular-nums">{{ number_format($applications->total()) }}</span>
+                </h2>
+                @if ($subheading !== '')<span class="text-xs text-slate-500">{{ $subheading }}</span>@endif
+            </div>
+        @endif
         {{-- Pemohon: butang penapis kumpulan dengan bilangan (Semua / Perlu tindakan / Dalam proses / Selesai). --}}
         @unless ($isUrusSetia)
             <div role="group" aria-label="Tapis permohonan" class="flex flex-wrap gap-1.5">
@@ -18,7 +27,7 @@
                 @endforeach
             </div>
         @endunless
-        <div @class(['relative flex-1', 'sm:max-w-sm' => $isUrusSetia, 'sm:max-w-xs sm:ml-auto' => ! $isUrusSetia])>
+        <div @class(['relative flex-1', 'sm:max-w-sm' => $isUrusSetia && $heading === '', 'sm:max-w-[260px] sm:flex-none sm:w-[260px]' => $isUrusSetia && $heading !== '', 'sm:max-w-xs sm:ml-auto' => ! $isUrusSetia])>
             <svg aria-hidden="true" class="pointer-events-none absolute left-3 top-[11px] w-[18px] h-[18px] text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
             <label for="carian-permohonan" class="sr-only">Cari permohonan</label>
             <input id="carian-permohonan" type="search" wire:model.live.debounce.300ms="search" placeholder="Cari No. Rujukan / Nama Projek…"
@@ -49,8 +58,10 @@
         $linkColor = \App\Support\RoleTheme::for(auth()->user())['link'];
         $fit = $isUrusSetia;
         $refCol = $fit ? 'hidden sm:table-cell' : '';
-        $categoryCol = $fit ? 'hidden lg:table-cell' : '';
+        // Reka bentuk padat (24/11/2026): Urus Setia memaparkan kategori di bawah Nama Projek, bukan lajur sendiri.
+        $categoryCol = $fit ? 'hidden' : '';
         $costCol = $fit ? 'hidden sm:table-cell' : '';
+        $cell = $fit ? 'px-4 py-2.5' : 'px-4 py-3.5';
     @endphp
     <div class="overflow-x-auto">
         <table @class(['w-full text-left text-sm', 'min-w-[820px]' => ! $fit])>
@@ -73,27 +84,24 @@
                 @forelse ($applications as $app)
                     <tr wire:key="app-{{ $app->id }}" class="hover:bg-slate-50 transition">
                         @php($category = $app->applicationCategoryMaster?->name ?? $app->application_category ?? '-')
-                        <td class="px-4 py-3.5 font-bold whitespace-nowrap tabular-nums {{ $refCol }}">{{ $app->reference_number }}</td>
+                        <td class="{{ $cell }} font-bold whitespace-nowrap tabular-nums {{ $refCol }}">{{ $app->reference_number }}</td>
                         @if ($fit)
-                            <td class="px-4 py-3.5">
+                            <td class="{{ $cell }}">
                                 <span class="flex flex-col gap-0.5">
                                     <span class="text-xs font-bold tabular-nums sm:hidden">{{ $app->reference_number }}</span>
-                                    <span class="font-semibold text-slate-900 break-words">{{ $app->title }}</span>
-                                    {{-- PP3: agensi permohonan (termasuk permohonan bagi pihak agensi) --}}
-                                    @if ($app->agency)
-                                        <span class="text-xs font-semibold text-slate-600" title="{{ $app->agency->name }}">{{ $app->agency->code }}</span>
-                                    @endif
-                                    <span class="text-xs text-slate-500 lg:hidden">
-                                        {{ $category }}<span class="sm:hidden"> · RM {{ number_format($app->estimated_cost, 2) }}</span>
+                                    <span class="font-semibold text-slate-900 line-clamp-1 break-all sm:break-normal" title="{{ $app->title }}">{{ $app->title }}</span>
+                                    {{-- PP3: agensi permohonan (termasuk permohonan bagi pihak agensi) · kategori --}}
+                                    <span class="text-xs text-slate-500">
+                                        @if ($app->agency)<span class="font-semibold text-slate-600" title="{{ $app->agency->name }}">{{ $app->agency->code }}</span> · @endif{{ $category }}<span class="sm:hidden"> · RM {{ number_format($app->estimated_cost, 2) }}</span>
                                     </span>
                                 </span>
                             </td>
                         @else
                             <td class="px-4 py-3.5 font-semibold text-slate-900 max-w-xs truncate" title="{{ $app->title }}">{{ $app->title }}</td>
                         @endif
-                        <td class="px-4 py-3.5 text-slate-600 {{ $categoryCol }}">{{ $category }}</td>
-                        <td class="px-4 py-3.5 text-right tabular-nums whitespace-nowrap {{ $costCol }}">{{ number_format($app->estimated_cost, 2) }}</td>
-                        <td class="px-4 py-3.5">
+                        <td class="{{ $cell }} text-slate-600 {{ $categoryCol }}">{{ $category }}</td>
+                        <td class="{{ $cell }} text-right tabular-nums whitespace-nowrap {{ $costCol }}">{{ number_format($app->estimated_cost, 2) }}</td>
+                        <td class="{{ $cell }}">
                             {{-- PP4.2A: label terperinci ikut rekod keputusan (Application::statusDisplayLabel) --}}
                             <x-application-status-badge :status="$app->status" :label="$app->statusDisplayLabel()" />
                             @if (! $isUrusSetia && $app->statusEnum() === \App\Enums\ApplicationStatus::NeedsAmendment)
@@ -123,7 +131,7 @@
                             </td>
                             <td class="px-4 py-3.5 text-slate-500 whitespace-nowrap tabular-nums">{{ $app->updated_at ? $app->updated_at->format('d/m/Y H:i') : '-' }}</td>
                         @endunless
-                        <td class="px-4 py-3.5 text-right whitespace-nowrap">
+                        <td class="{{ $cell }} text-right whitespace-nowrap">
                             @can('update', $app)
                                 <a href="{{ route('application.edit', $app->uuid) }}" class="inline-flex items-center min-h-8 text-[13px] font-bold hover:underline {{ $linkColor }}">Kemaskini</a>
                             @else

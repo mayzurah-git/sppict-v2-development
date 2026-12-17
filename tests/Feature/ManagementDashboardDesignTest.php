@@ -84,6 +84,35 @@ class ManagementDashboardDesignTest extends TestCase
         ]);
     }
 
+    /** Penapis tahun minimalis (diluluskan 14/12/2026): menu tahun, menu Muat turun, bar carta sebagai penapis. */
+    public function test_year_menu_download_menu_and_bar_toggle(): void
+    {
+        $this->approved($this->jkr, '2024', 100_000);
+        $this->approved($this->jkr, '2025', 200_000);
+        $this->approved($this->jpn, '2025', 300_000);
+
+        $this->actingAs($this->pengurusan)->get('/dashboard')
+            ->assertOk()
+            ->assertSee('aria-label="Penapis tahun: Semua tahun"', false)
+            ->assertSeeInOrder(['role="listbox"', 'Semua tahun', '2025', '2 permohonan', '2024', '1 permohonan'], false)
+            ->assertSee('Muat turun')
+            ->assertSee('Ringkasan Status Kemajuan · Semua tahun')
+            ->assertSee('Klik bar untuk melihat tahun tersebut')
+            ->assertDontSee('Kosongkan penapis tahun');
+
+        Livewire::actingAs($this->pengurusan)->test(ProjectStatistics::class, ['full' => true])
+            ->call('setYear', '2025')
+            ->assertSee('Penapis tahun: Tahun 2025')
+            ->assertSee('Kosongkan penapis tahun')
+            // Eksport ikut tahun yang dipilih.
+            ->assertSee('Ringkasan Status Kemajuan · Tahun 2025')
+            ->assertSee(e(route('projects.summary.pdf', ['year' => 2025])), false)
+            ->assertSee(e(route('projects.summary.excel', ['year' => 2025])), false)
+            // Bar tahun dipilih: klik sekali lagi kembali ke Semua tahun.
+            ->assertSee("wire:click=\"setYear('')\" aria-label=\"2025", false)
+            ->assertSee('outline-amber-500', false);
+    }
+
     public function test_dashboard_uses_charcoal_and_gold_theme_and_shows_kpis(): void
     {
         $this->approved($this->jkr, '2025', 1_500_000);

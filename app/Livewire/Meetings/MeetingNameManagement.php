@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Meetings;
 
+use App\Models\Meeting;
 use App\Models\MeetingName;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -21,10 +22,30 @@ class MeetingNameManagement extends Component
     public bool $accepts_applications = false;
     public int $sort_order = 0;
     public bool $is_active = true;
+    public string $statusFilter = ''; // '' | 'active' | 'inactive'
+    public ?string $deletingUuid = null;
 
     public function updatingSearch(): void
     {
         $this->resetPage();
+    }
+
+    public function setStatusFilter(string $status): void
+    {
+        $this->statusFilter = in_array($status, ['active', 'inactive'], true) ? $status : '';
+        $this->resetPage();
+    }
+
+    public function confirmDelete(string $uuid): void
+    {
+        $this->ensureUrusSetia();
+        $meetingName = MeetingName::where('uuid', $uuid)->firstOrFail();
+        $this->deletingUuid = $meetingName->meetings()->withTrashed()->exists() ? null : $meetingName->uuid;
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->deletingUuid = null;
     }
 
     public function mount(): void
@@ -120,6 +141,7 @@ class MeetingNameManagement extends Component
     public function delete(string $uuid): void
     {
         $this->ensureUrusSetia();
+        $this->deletingUuid = null;
 
         $meetingName = MeetingName::where('uuid', $uuid)->firstOrFail();
 
@@ -131,7 +153,7 @@ class MeetingNameManagement extends Component
 
         $meetingName->delete();
 
-        session()->flash('message', 'Nama Mesyuarat berjaya dipadamkan secara soft delete.');
+        session()->flash('message', 'Nama Mesyuarat berjaya dipadamkan.');
     }
 
     protected function ensureUrusSetia(): void
@@ -141,18 +163,46 @@ class MeetingNameManagement extends Component
 
     public function render()
     {
-        $meetingNames = MeetingName::query()
+        $base = fn () => MeetingName::query()
             ->when($this->search, function ($query): void {
                 $query->where(function ($query): void {
                     $query->where('code', 'like', '%' . $this->search . '%')
                         ->orWhere('name', 'like', '%' . $this->search . '%');
                 });
-            })
+            });
+
+        $statusCounts = $base()->toBase()->selectRaw('is_active, count(*) as total')->groupBy('is_active')->pluck('total', 'is_active');
+        $counts = ['active' => (int) ($statusCounts[1] ?? 0), 'inactive' => (int) ($statusCounts[0] ?? 0)];
+        $counts[''] = $counts['active'] + $counts['inactive'];
+
+        // Reka bentuk diluluskan 14/12/2026: bilangan mesyuarat semasa dan mesyuarat terkini; Padam disekat
+        // jika nama dirujuk oleh mana-mana mesyuarat (termasuk dipadam), sama seperti delete().
+        $meetingNames = $base()
+            ->withCount(['meetings', 'meetings as all_meetings_count' => fn ($query) => $query->withTrashed()])
+            ->when($this->statusFilter !== '', fn ($query) => $query->where('is_active', $this->statusFilter === 'active'))
             ->ordered()
             ->paginate(10);
 
+        $latest = Meeting::with(['meetingName', 'meetingNumber', 'meetingYear'])
+            ->whereIn('meeting_name_id', $meetingNames->getCollection()->pluck('id'))
+            ->orderByDesc('meeting_date')
+            ->orderByDesc('id')
+            ->get()
+            ->unique('meeting_name_id')
+            ->keyBy('meeting_name_id');
+
+        $editing = $this->showModal && $this->meetingNameUuid
+            ? MeetingName::withCount('meetings')->where('uuid', $this->meetingNameUuid)->first()
+            : null;
+
         return view('livewire.meetings.meeting-name-management', [
             'meetingNames' => $meetingNames,
+            'counts' => $counts,
+            'latest' => $latest,
+            'preview' => MeetingName::query()->active()->ordered()->get(),
+            'inactiveTotal' => MeetingName::query()->where('is_active', false)->count(),
+            'editing' => $editing,
+            'deleting' => $this->deletingUuid ? MeetingName::where('uuid', $this->deletingUuid)->first() : null,
         ]);
     }
 }

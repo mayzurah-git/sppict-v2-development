@@ -1,0 +1,43 @@
+﻿id_jabatan_v1,jabatan_v1,kategori_v1,permohonan_dihantar,kod_agensi_v2_cadangan,nama_agensi_v2,skor_padanan,status (PADAN / SEMAK / TIADA),Disahkan
+1,Bahagian Teknologi Maklumat,Pejabat Setiausaha Kerajaan Negeri Sembilan,25,BTM,Bahagian Teknologi Maklumat,100,PADAN,Ya
+2,"Pejabat Kewangan dan Perbendaharaan Negeri, Negeri Sembilan",Jabatan Negeri,4,PKWNS,"Pejabat Kewangan dan Perbendaharaan Negeri, Negeri Sembilan",68,TIADA,Ya
+3,Jabatan Mufti Kerajaan Negeri Sembilan,Jabatan Negeri,2,JMNS,Jabatan Mufti Kerajaan Negeri Sembilan,83,SEMAK,Ya
+4,Jabatan Kehakiman Syariah Negeri Sembilan,Jabatan Negeri,3,JKSNS,Jabatan Kehakiman Syariah Negeri Sembilan,80,SEMAK,Ya
+5,Pejabat Pengarah Tanah dan Galian Negeri Sembilan,Jabatan Negeri,15,PTGNS,Pejabat Pengarah Tanah dan Galian Negeri Sembilan,85,SEMAK,Ya
+6,Jabatan Hal Ehwal Agama Islam Negeri Sembilan,Jabatan Negeri,5,JHEAINS,Jabatan Hal Ehwal Agama Islam Negeri Sembilan,100,PADAN,Ya
+7,Jabatan Kerja Raya Negeri Sembilan,Jabatan Negeri,6,JKRNS,Jabatan Kerja Raya Negeri Sembilan,100,PADAN,Ya
+8,Jabatan Pengairan dan Saliran Negeri Sembilan,Jabatan Negeri,0,JPS,Jabatan Pengairan dan Saliran Negeri Sembilan,100,PADAN,Ya
+9,PLANMalaysia@Negeri Sembilan,Jabatan Negeri,3,JPBDNS,Jabatan Perancangan Bandar dan Desa Negeri Sembilan (PLANMalaysia),71,SEMAK,Ya
+10,Jabatan Perhutanan Negeri Sembilan,Jabatan Negeri,4,HUTANNS,Jabatan Perhutanan Negeri Sembilan,82,SEMAK,Ya
+11,Jabatan Pertanian Negeri Sembilan,Jabatan Negeri,2,PERTANIANNS,Jabatan Pertanian Negeri Sembilan,84,SEMAK,Ya
+12,Jabatan Perkhidmatan Veterinar Negeri Sembilan,Jabatan Negeri,3,VETNS,Jabatan Perkhidmatan Veterinar Negeri Sembilan,73,SEMAK,Ya
+13,Pejabat Daerah dan Tanah Seremban,Pejabat Tanah dan Daerah,0,PDTS,Pejabat Daerah dan Tanah Seremban,59,TIADA,Ya
+14,Pejabat Daerah dan Tanah Tampin,Pejabat Tanah dan Daerah,0,PDTT,Pejabat Daerah dan Tanah Tampin,47,TIADA,Ya
+15,Pejabat Daerah dan Tanah Port Dickson,Pejabat Tanah dan Daerah,0,PDTPD,Pejabat Daerah dan Tanah Port Dickson,67,TIADA,Ya
+16,Pejabat Daerah dan Tanah Kuala Pilah,Pejabat Tanah dan Daerah,0,PDTKP,Pejabat Daerah dan Tanah Kuala Pilah,52,TIADA,Ya
+17,Pejabat Daerah dan Tanah Jempol,Pejabat Tanah dan Daerah,0,PDTJEMPOL,Pejabat Daerah dan Tanah Jempol,53,TIADA,Ya
+18,Pejabat Daerah dan Tanah Jelebu,Pejabat Tanah dan Daerah,0,PDTJELEBU,Pejabat Daerah dan Tanah Jelebu,46,TIADA,Ya
+19,Pejabat Daerah dan Tanah Rembau,Pejabat Tanah dan Daerah,0,PDTR,Pejabat Daerah dan Tanah Rembau,58,TIADA,Ya
+20,Pejabat Daerah Kecil dan Tanah Gemas,Pejabat Tanah dan Daerah,0,PDKG,Pejabat Daerah Kecil dan Tanah Gemas,52,TIADA,Ya
+21,"Perbadanan Kemajuan Negeri, Negeri Sembilan",Badan Berkanun,0,PKNNS,"Perbadanan Kemajuan Negeri, Negeri Sembilan",66,TIADA,Ya
+22,Yayasan Negeri Sembilan,Badan Berkanun,0,YNS,Yayasan Negeri Sembilan,67,TIADA,Ya
+23,Majlis Agama Islam Negeri Sembilan,Badan Berkanun,0,MAINS,Majlis Agama Islam Negeri Sembilan,76,SEMAK,Ya
+24,"Perbadanan Perpustakaan Awam Negeri, Negeri Sembilan",Badan Berkanun,1,PPANS,"Perbadanan Perpustakaan Awam Negeri, Negeri Sembilan",63,TIADA,Ya
+25,Lembaga Muzium Negeri Sembilan,Badan Berkanun,0,LMNS,Lembaga Muzium Negeri Sembilan,64,TIADA,Ya
+26,Majlis Bandaraya Seremban,Pihak Berkuasa Tempatan,98,MBS,Majlis Bandaraya Seremban,100,PADAN,Ya
+28,Majlis Perbandaran Port Dickson,Pihak Berkuasa Tempatan,26,MPPD,Majlis Perbandaran Port Dickson,100,PADAN,Ya
+29,Majlis Daerah Tampin,Pihak Berkuasa Tempatan,0,MDT,Majlis Daerah Tampin,59,TIADA,Ya
+30,Majlis Daerah Kuala Pilah,Pihak Berkuasa Tempatan,3,MDKP,Majlis Daerah Kuala Pilah,50,TIADA,Ya
+31,Majlis Perbandaran Jempol,Pihak Berkuasa Tempatan,4,MPJEMPOL,Majlis Perbandaran Jempol,75,SEMAK,Ya
+32,Majlis Daerah Jelebu,Pihak Berkuasa Tempatan,0,MDJELEBU,Majlis Daerah Jelebu,53,TIADA,Ya
+33,Majlis Daerah Rembau,Pihak Berkuasa Tempatan,0,MDR,Majlis Daerah Rembau,76,SEMAK,Ya
+34,Lembaga Pelancongan Negeri Sembilan,Pejabat Setiausaha Kerajaan Negeri Sembilan,4,LPNS,Lembaga Pelancongan Negeri Sembilan,68,TIADA,Ya
+35,Unit Perancang Ekonomi Negeri,Pejabat Setiausaha Kerajaan Negeri Sembilan,8,UPEN,Unit Perancang Ekonomi Negeri,49,TIADA,Ya
+36,"Unit Majlis Mesyuarat Kerajaan Negeri, Bahagian Dewan Undangan Negeri",Pejabat Setiausaha Kerajaan Negeri Sembilan,4,BDUN,"Unit Majlis Mesyuarat Kerajaan Negeri, Bahagian Dewan Undangan Negeri",67,TIADA,Ya
+37,BAHAGIAN PERUMAHAN,Pejabat Setiausaha Kerajaan Negeri Sembilan,2,BP,BAHAGIAN PERUMAHAN,62,TIADA,Ya
+38,PEJABAT MENTERI BESAR NEGERI SEMBILAN,Pejabat Setiausaha Kerajaan Negeri Sembilan,1,PMBNS,PEJABAT MENTERI BESAR NEGERI SEMBILAN,73,SEMAK,Ya
+39,BADAN KAWAL SELIA AIR,Pejabat Setiausaha Kerajaan Negeri Sembilan,2,BKSA,BADAN KAWAL SELIA AIR,47,TIADA,Ya
+41,Jabatan Pendakwaan Syariah Negeri Sembilan,Jabatan Negeri,1,JPENS,Jabatan Pendakwaan Syariah Negeri Sembilan,80,SEMAK,Ya
+42,UNIT PENGURUSAN BANGUNAN DAN ASET,Pejabat Setiausaha Kerajaan Negeri Sembilan,1,UPBA,UNIT PENGURUSAN BANGUNAN DAN ASET,70,SEMAK,Ya
+43,BAHAGIAN KHIDMAT PENGURUSAN,Pejabat Setiausaha Kerajaan Negeri Sembilan,0,BKP,BAHAGIAN KHIDMAT PENGURUSAN,62,TIADA,Ya
+44,BAHAGIAN PENGURUSAN SUMBER MANUSIA,Pejabat Setiausaha Kerajaan Negeri Sembilan,1,BPSM,BAHAGIAN PENGURUSAN SUMBER MANUSIA,100,PADAN,Ya

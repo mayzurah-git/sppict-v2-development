@@ -18,6 +18,6 @@ class ProcurementTypeManagement extends MasterDataManagement
 
     protected function description(): string
     {
-        return 'Senarai jenis perolehan untuk pilihan dalam borang Permohonan Projek (Fasa 2).';
+        return 'Pilihan jenis perolehan dalam borang Permohonan Projek (Fasa 2), dipaparkan kepada pemohon mengikut susunan di bawah.';
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Livewire\Projects;
 
 use App\Models\Application;
+use App\Models\ProcurementType;
 use App\Models\ProgressTemplate;
 use App\Models\Project;
 use App\Services\ProjectMonitoringService;
@@ -40,6 +41,9 @@ class ProjectSetup extends Component
 
     public array $phases = [];
 
+    /** BP3 (BP-17): Jenis Perolehan dipilih bagi permohonan SPPICT v1 yang tiada Jenis Perolehan. */
+    public string $procurementTypeId = '';
+
     public function mount(?string $application = null, ?string $project = null): void
     {
         if ($project !== null) {
@@ -76,11 +80,40 @@ class ProjectSetup extends Component
     #[Computed]
     public function template(): ?ProgressTemplate
     {
-        $template = $this->project
-            ? $this->project->progressTemplate
-            : ProgressTemplate::activeFor($this->application->procurement_type_id);
+        $template = match (true) {
+            $this->project !== null => $this->project->progressTemplate,
+            $this->needsProcurementType => ProgressTemplate::activeFor(ctype_digit($this->procurementTypeId) ? (int) $this->procurementTypeId : null),
+            default => ProgressTemplate::activeFor($this->application->procurement_type_id),
+        };
 
         return $template?->load('activities');
+    }
+
+    /** BP3 (BP-17): permohonan SPPICT v1 tanpa Jenis Perolehan; pegawai memilihnya semasa Mulakan Pemantauan. */
+    #[Computed]
+    public function needsProcurementType(): bool
+    {
+        return $this->projectUuid === null
+            && $this->application->isLegacy()
+            && $this->application->procurement_type_id === null;
+    }
+
+    /** Jenis Perolehan aktif yang mempunyai templat pemberat aktif. */
+    #[Computed]
+    public function procurementOptions(): Collection
+    {
+        return ProcurementType::active()
+            ->whereIn('id', ProgressTemplate::active()->select('procurement_type_id'))
+            ->orderBy('name')
+            ->get(['id', 'name']);
+    }
+
+    public function updatedProcurementTypeId(): void
+    {
+        unset($this->template);
+        $this->isPhased = false;
+        $this->phases = [$this->blankPhase(selectAll: true)];
+        $this->resetErrorBag();
     }
 
     /**
@@ -168,6 +201,7 @@ class ProjectSetup extends Component
         $this->resetErrorBag();
 
         $input = [
+            'procurement_type_id' => $this->needsProcurementType ? $this->procurementTypeId : null,
             'is_phased' => $this->isPhased,
             'planned_start_date' => $this->plannedStartDate,
             'planned_end_date' => $this->plannedEndDate,

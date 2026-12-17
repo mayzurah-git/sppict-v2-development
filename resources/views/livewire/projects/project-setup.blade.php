@@ -13,6 +13,9 @@
             <div class="flex flex-wrap items-center gap-2">
                 <span class="text-xs font-bold text-sky-700 bg-sky-50 px-2.5 py-1 rounded-md">{{ $application->reference_number }}</span>
                 <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md">Lulus JTICT</span>
+                @if ($application->isLegacy())
+                    <span class="text-xs font-bold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-md">SPPICT v1</span>
+                @endif
             </div>
             <h2 class="text-xl font-black text-slate-800 mt-2">{{ $isStructureEdit ? 'Pinda Struktur Projek' : 'Mulakan Pemantauan Projek' }}</h2>
             <p class="text-sm font-semibold text-slate-700 mt-0.5">{{ $application->title }}</p>
@@ -21,7 +24,29 @@
         <a href="{{ $isStructureEdit ? route('projects.show', $projectUuid) : route('projects.index') }}" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">← Kembali</a>
     </div>
 
-    @if (! $template)
+    {{-- BP3 (BP-17): permohonan SPPICT v1 tanpa Jenis Perolehan --}}
+    @if ($this->needsProcurementType)
+        <section class="bg-white p-6 rounded-2xl shadow-sm border border-purple-200 space-y-3">
+            <div>
+                <h3 class="text-sm font-bold text-slate-800">Jenis Perolehan <span class="text-red-600">*</span></h3>
+                <p class="text-xs text-slate-600 mt-1">Permohonan ini dipindahkan daripada SPPICT v1 tanpa rekod kemajuan, jadi Jenis Perolehan belum ditetapkan. Pilih Jenis Perolehan untuk menentukan templat pemberat. Pilihan ini akan disimpan pada permohonan.</p>
+            </div>
+            <div class="max-w-md">
+                <label for="jenis-perolehan" class="sr-only">Jenis Perolehan</label>
+                <select id="jenis-perolehan" wire:model.live="procurementTypeId" class="{{ $inputClass }}">
+                    <option value="">-- Pilih Jenis Perolehan --</option>
+                    @foreach ($this->procurementOptions as $option)
+                        <option value="{{ $option->id }}">{{ $option->name }}</option>
+                    @endforeach
+                </select>
+                @error('procurement_type_id') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
+            </div>
+        </section>
+    @endif
+
+    @if (! $template && $this->needsProcurementType)
+        <div class="p-4 bg-slate-50 border border-slate-200 text-slate-600 text-xs rounded-xl">Pilih Jenis Perolehan untuk memaparkan aktiviti templat.</div>
+    @elseif (! $template)
         <div class="p-4 bg-red-50 border border-red-200 text-red-800 text-xs rounded-xl">
             Tiada templat pemberat aktif bagi Jenis Perolehan permohonan ini ({{ $application->procurementType?->name ?? $application->procurement_type ?? '-' }}). Pemantauan tidak boleh dimulakan. Sila hubungi Urus Setia.
         </div>
@@ -34,7 +59,7 @@
             <section class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 space-y-4">
                 <div>
                     <h3 class="text-sm font-bold text-slate-800">Templat Pemberat</h3>
-                    <p class="text-xs text-slate-600 mt-1">Templat {{ $template->code }} – {{ $template->name }} (versi {{ $template->version }}). Ditentukan oleh Jenis Perolehan permohonan dan tidak boleh diubah.</p>
+                    <p class="text-xs text-slate-600 mt-1">Templat {{ $template->code }} – {{ $template->name }} (versi {{ $template->version }}). {{ $this->needsProcurementType ? 'Ditentukan oleh Jenis Perolehan yang dipilih di atas.' : 'Ditentukan oleh Jenis Perolehan permohonan dan tidak boleh diubah.' }}</p>
                 </div>
 
                 @if ($template->allows_phases)

@@ -21,9 +21,30 @@ class ServiceSchemeManagement extends Component
     public string $description = '';
     public bool $is_active = true;
 
+    // Reka bentuk 24/11/2026: tab status dan dialog padam dalam sistem.
+    public string $statusFilter = '';
+    public ?string $deletingUuid = null;
+
     public function updatingSearch(): void
     {
         $this->resetPage();
+    }
+
+    public function setStatusFilter(string $status): void
+    {
+        $this->statusFilter = in_array($status, ['active', 'inactive'], true) ? $status : '';
+        $this->resetPage();
+    }
+
+    public function confirmDelete(string $uuid): void
+    {
+        $this->ensureSuperadmin();
+        $this->deletingUuid = ServiceScheme::where('uuid', $uuid)->value('uuid');
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->deletingUuid = null;
     }
 
     public function mount(): void
@@ -110,6 +131,7 @@ class ServiceSchemeManagement extends Component
     public function delete(string $uuid): void
     {
         $this->ensureSuperadmin();
+        $this->deletingUuid = null;
 
         $scheme = ServiceScheme::where('uuid', $uuid)->firstOrFail();
 
@@ -130,19 +152,42 @@ class ServiceSchemeManagement extends Component
 
     public function render()
     {
-        $schemes = ServiceScheme::query()
-            ->withCount('positions')
+        $base = fn () => ServiceScheme::query()
             ->when($this->search, function ($query): void {
                 $query->where(function ($query): void {
                     $query->where('code', 'like', '%' . $this->search . '%')
                         ->orWhere('name', 'like', '%' . $this->search . '%');
                 });
-            })
+            });
+
+        $statusCounts = $base()->toBase()->selectRaw('is_active, count(*) as total')->groupBy('is_active')->pluck('total', 'is_active');
+
+        $schemes = $base()
+            ->with(['positions' => fn ($query) => $query->select('id', 'service_scheme_id', 'title')->orderBy('title')])
+            ->withCount([
+                'positions',
+                'positions as active_positions_count' => fn ($query) => $query->where('is_active', true),
+                // Padam disekat jika ada Jawatan, termasuk yang telah dipadam (selaras dengan delete()).
+                'positions as all_positions_count' => fn ($query) => $query->withTrashed(),
+            ])
+            ->when($this->statusFilter !== '', fn ($query) => $query->where('is_active', $this->statusFilter === 'active'))
             ->orderBy('code')
             ->paginate(10);
 
+        $editing = $this->showModal && $this->serviceSchemeUuid
+            ? ServiceScheme::where('uuid', $this->serviceSchemeUuid)->withCount(['positions as active_positions_count' => fn ($query) => $query->where('is_active', true)])->first()
+            : null;
+
         return view('livewire.admin.service-scheme-management', [
             'schemes' => $schemes,
+            'counts' => [
+                '' => $statusCounts->sum(),
+                'active' => (int) ($statusCounts[1] ?? 0),
+                'inactive' => (int) ($statusCounts[0] ?? 0),
+            ],
+            // Amaran dalam modal: skim aktif dengan Jawatan aktif hendak dinyahaktifkan.
+            'affectedPositions' => $editing && $editing->is_active && ! $this->is_active ? $editing->active_positions_count : 0,
+            'deleting' => $this->deletingUuid ? ServiceScheme::where('uuid', $this->deletingUuid)->first() : null,
         ]);
     }
 }

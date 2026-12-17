@@ -17,7 +17,7 @@ class ApplicationDocumentController extends Controller
     public function __invoke(string $applicationUuid, string $documentUuid): StreamedResponse
     {
         $application = Application::where('uuid', $applicationUuid)->firstOrFail();
-        Gate::authorize('view', $application);
+        Gate::authorize('viewDocuments', $application); // BP4: Pengurusan tidak membuka dokumen rekod v1
 
         $document = $application->documents()->where('uuid', $documentUuid)->firstOrFail();
         $disk = Storage::disk(ApplicationSubmissionService::DOCUMENT_DISK);

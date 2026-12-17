@@ -38,6 +38,7 @@ class Project extends Model implements Auditable
         'is_phased',
         'source',
         'legacy_reference',
+        'legacy_notes',   // BP2: catatan daripada SPPICT v1 (contoh tarikh Akuan Siap Kerja templat B, BP-14)
         'status',
         'structure_locked_at',
         'planned_start_date',

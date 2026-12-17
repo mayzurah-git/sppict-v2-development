@@ -11,6 +11,7 @@ export default {
         './resources/views/**/*.blade.php',
         './app/Livewire/**/*.php',
         './app/Support/RoleTheme.php',
+        './app/Support/AuditPresenter.php',
     ],
 
     theme: {

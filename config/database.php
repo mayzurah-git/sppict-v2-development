@@ -64,6 +64,23 @@ return [
             ]) : [],
         ],
 
+        // BP2 (Bank Projek): salinan pangkalan data SPPICT v1 untuk import sahaja (baca sahaja; tidak digunakan aplikasi).
+        // Lalai: pelayan dan akaun yang sama dengan pangkalan data utama, pangkalan data sppict_v1_staging.
+        // 'strict' => false kerana v1 menyimpan tarikh '0000-00-00'.
+        'sppict_v1' => [
+            'driver' => 'mysql',
+            'host' => env('SPPICT_V1_DB_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('SPPICT_V1_DB_PORT', env('DB_PORT', '3306')),
+            'database' => env('SPPICT_V1_DB_DATABASE', 'sppict_v1_staging'),
+            'username' => env('SPPICT_V1_DB_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('SPPICT_V1_DB_PASSWORD', env('DB_PASSWORD', '')),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => false,
+            'engine' => null,
+        ],
+
         'mariadb' => [
             'driver' => 'mariadb',
             'url' => env('DB_URL'),

@@ -19,7 +19,7 @@ class ProjectCategoryManagement extends MasterDataManagement
 
     protected function description(): string
     {
-        return 'Senarai kategori projek untuk pilihan dalam Perincian Projek (Fasa 3).';
+        return 'Pilihan kategori bagi setiap item Perincian Projek (Fasa 3), dipaparkan kepada pemohon mengikut susunan di bawah.';
     }
 
     /**
@@ -37,5 +37,15 @@ class ProjectCategoryManagement extends MasterDataManagement
     protected function sortOrderHint(): ?string
     {
         return 'Susunan menentukan prefix paparan: 1 = A, 2 = B, 3 = C, dan seterusnya.';
+    }
+
+    protected function usageNoun(): string
+    {
+        return 'item perincian';
+    }
+
+    protected function usageColumn(): string
+    {
+        return 'Item perincian';
     }
 }

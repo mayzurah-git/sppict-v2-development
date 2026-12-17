@@ -22,15 +22,22 @@ new class extends Component
         ['label' => 'Papan Pemuka', 'href' => route('dashboard'), 'active' => request()->routeIs('dashboard')],
     ];
 
+    // SP2 + BP3: Pemantauan Projek dan Bank Projek (rekod SPPICT v1) dalam satu dropdown.
+    $projectMenu = [
+        ['label' => 'Pemantauan Projek', 'hint' => 'Projek Lulus JTICT dan kemajuannya', 'href' => route('projects.index')],
+        ['label' => 'Bank Projek', 'hint' => 'Rekod permohonan dan projek SPPICT v1', 'href' => route('bank-projects.index')],
+    ];
+
     // Urus Setia: menu dikumpulkan supaya bar menu kekal satu baris.
     if ($user->hasRole('pentadbir_urus_setia')) {
-        $menu[] = ['label' => 'Permohonan', 'active' => request()->routeIs('pre-jtict.*', 'jtict.*') || request()->is('application/new'), 'children' => [
-            ['label' => 'Semakan Permohonan', 'href' => route('dashboard', ['status' => \App\Enums\ApplicationStatus::Submitted->value]) . '#senarai-permohonan'],
+        $menu[] = ['label' => 'Permohonan', 'active' => request()->routeIs('pre-jtict.*', 'jtict.*', 'applications.all') || request()->is('application/new'), 'children' => [
+            ['label' => 'Senarai Permohonan', 'href' => route('applications.all')], // reka bentuk 14/12/2026
+            ['label' => 'Semakan Permohonan', 'href' => route('applications.all', ['status' => \App\Enums\ApplicationStatus::Submitted->value])], // Senarai Permohonan status Dihantar (dipersetujui 15/12/2026)
             ['label' => 'Keputusan Pra JTICT', 'href' => route('pre-jtict.index')], // PP4.2
             ['label' => 'Keputusan JTICT', 'href' => route('jtict.index')], // PP4.3A
             ...($user->can('create', \App\Models\Application::class) ? [null, ['label' => 'Permohonan Baharu', 'href' => url('/application/new')]] : []),
         ]];
-        $menu[] = ['label' => 'Projek', 'href' => route('projects.index'), 'active' => request()->routeIs('projects.*')]; // SP2
+        $menu[] = ['label' => 'Projek', 'active' => request()->routeIs('projects.*', 'bank-projects.*'), 'children' => $projectMenu]; // SP2, BP3
         $menu[] = ['label' => 'Mesyuarat', 'active' => request()->routeIs('meetings.*'), 'children' => [
             ['label' => 'Senarai Mesyuarat', 'href' => route('meetings.index')],
             ['label' => 'Daftar Mesyuarat', 'href' => route('meetings.create')],
@@ -55,10 +62,14 @@ new class extends Component
     }
 
     if ($user->hasRole('superadmin')) {
-        $menu[] = ['label' => 'Pengurusan Pengguna', 'href' => route('admin.users'), 'active' => request()->routeIs('admin.users')];
-        $menu[] = ['label' => 'Jawatan', 'href' => route('admin.positions'), 'active' => request()->routeIs('admin.positions')];
-        $menu[] = ['label' => 'Skim Perkhidmatan', 'href' => route('admin.service-schemes'), 'active' => request()->routeIs('admin.service-schemes')];
-        $menu[] = ['label' => 'Gred Jawatan', 'href' => route('admin.grades'), 'active' => request()->routeIs('admin.grades')];
+        // Superadmin (diluluskan 24/11/2026): bar menu satu baris; data induk dikumpul dalam satu dropdown.
+        $menu[] = ['label' => 'Pengguna', 'href' => route('admin.users'), 'active' => request()->routeIs('admin.users')];
+        $menu[] = ['label' => 'Data Induk', 'active' => request()->routeIs('admin.positions', 'admin.service-schemes', 'admin.grades', 'admin.agency-categories'), 'children' => [
+            ['label' => 'Jawatan', 'hint' => 'Senarai jawatan rasmi', 'href' => route('admin.positions')],
+            ['label' => 'Skim Perkhidmatan', 'hint' => 'Skim dan kod perkhidmatan', 'href' => route('admin.service-schemes')],
+            ['label' => 'Gred Jawatan', 'hint' => 'Gred dan padanan jawatan', 'href' => route('admin.grades')],
+            ['label' => 'Kategori Agensi', 'hint' => 'Pengelasan jabatan/agensi', 'href' => route('admin.agency-categories')],
+        ]];
         $menu[] = ['label' => 'Log Audit', 'href' => route('admin.audit-logs'), 'active' => request()->routeIs('admin.audit-logs')];
     }
 
@@ -69,12 +80,12 @@ new class extends Component
             ['label' => 'Senarai Permohonan', 'hint' => 'Semua permohonan anda, termasuk draf', 'href' => route('applications.index')],
             ...($user->can('create', \App\Models\Application::class) ? [['label' => 'Permohonan Baru', 'hint' => 'Daftar permohonan projek ICT baharu', 'href' => route('application.create')]] : []),
         ]];
-        $menu[] = ['label' => 'Kemajuan Projek', 'href' => route('projects.index'), 'active' => request()->routeIs('projects.*')]; // SP2
+        $menu[] = ['label' => 'Kemajuan Projek', 'active' => request()->routeIs('projects.*', 'bank-projects.*'), 'children' => $projectMenu]; // SP2, BP3
     }
 
     // SP2 (I.9): Pengurusan melihat maklumat projek secara baca sahaja.
     if ($user->hasRole('pengurusan') && ! $user->hasAnyRole(['superadmin', 'pentadbir_urus_setia', 'pengguna_biasa'])) {
-        $menu[] = ['label' => 'Projek', 'href' => route('projects.index'), 'active' => request()->routeIs('projects.*')];
+        $menu[] = ['label' => 'Projek', 'active' => request()->routeIs('projects.*', 'bank-projects.*'), 'children' => $projectMenu];
     }
 
     $roleLabels = [

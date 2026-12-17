@@ -44,10 +44,12 @@ class ApplicationPolicy
      */
     public function view(User $user, Application $application): bool
     {
-        return $user->id === $application->applicant_id
+        return ($application->applicant_id !== null && $user->id === $application->applicant_id)
             || $user->hasRole('pentadbir_urus_setia')
             || $this->inSameAgency($user, $application)
-            || $application->isActiveOfficer($user);
+            || $application->isActiveOfficer($user)
+            // BP3 (BP0 §H.3): Pengurusan membaca semua rekod Bank Projek (SPPICT v1)
+            || ($application->isLegacy() && $user->hasRole('pengurusan') && ! $user->hasRole('superadmin'));
     }
 
     /**
@@ -130,6 +132,7 @@ class ApplicationPolicy
     {
         return $this->create($user)
             && ! $application->trashed()
+            && ! $application->isLegacy()   // BP2: rekod SPPICT v1 (Bank Projek) tidak disalin
             && $application->statusEnum() === ApplicationStatus::Closed
             && $application->latestJtictDecision()->first()?->decision === ApplicationDecision::Review
             && ! $application->copies()->withTrashed()->exists()
@@ -162,6 +165,32 @@ class ApplicationPolicy
         }
 
         return $this->inSameAgency($user, $application) && $application->isActiveOfficer($user);
+    }
+
+    /**
+     * Buka dokumen permohonan: sama seperti `view`, kecuali Pengurusan tidak membuka dokumen rekod SPPICT v1
+     * (keputusan pemilik 24/11/2026, BP4). Pengurusan masih boleh membaca maklumat permohonan v1.
+     */
+    public function viewDocuments(User $user, Application $application): bool
+    {
+        if ($application->isLegacy()
+            && $user->hasRole('pengurusan')
+            && ! $user->hasAnyRole(['pentadbir_urus_setia', 'pengguna_biasa'])) {
+            return false;
+        }
+
+        return $this->view($user, $application);
+    }
+
+    /**
+     * BP4 (BP-3, BP0 §G): muat naik / padam dokumen secara manual pada rekod SPPICT v1. Urus Setia sahaja;
+     * Superadmin & Pengurusan tidak dibenarkan walaupun memegang peranan lain.
+     */
+    public function manageLegacyDocuments(User $user, Application $application): bool
+    {
+        return $this->canRecordDecision($user)
+            && $application->isLegacy()
+            && ! $application->trashed();
     }
 
     /**

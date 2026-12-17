@@ -11,6 +11,7 @@ use App\Livewire\Admin\AgencyManagement;
 use App\Livewire\Admin\UserManagement;
 use App\Livewire\Admin\AuditLog;
 use App\Livewire\Admin\ServiceSchemeManagement;
+use App\Livewire\Admin\AgencyCategoryManagement;
 use App\Livewire\Admin\GradeManagement;
 use App\Livewire\Admin\PositionManagement;
 use App\Http\Controllers\MeetingMinutesController;
@@ -63,6 +64,11 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed'])->group(fun
     // Dokumen sokongan (storan private; kebenaran disemak melalui ApplicationPolicy@view).
     Route::get('/application/{applicationUuid}/documents/{documentUuid}', ApplicationDocumentController::class)->name('application.document');
 
+    // Senarai Permohonan Urus Setia (reka bentuk diluluskan 14/12/2026): semua permohonan v2 ikut aliran status.
+    Route::get('/urus-setia/permohonan', \App\Livewire\Applications\AllApplications::class)
+        ->middleware('role:pentadbir_urus_setia')
+        ->name('applications.all');
+
     // PP4.2: senarai permohonan menunggu keputusan Pra JTICT (Urus Setia sahaja; polisi viewPreJtictQueue
     // menolak Superadmin & Pengurusan). Keputusan direkodkan di halaman butiran permohonan.
     Route::get('/urus-setia/pra-jtict', PreJtictList::class)
@@ -89,6 +95,12 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed'])->group(fun
         // SP3: laporan kemajuan bulanan & dokumen sokongan (storan private; ProjectPolicy@view)
         Route::get('/{project}/laporan/{report}', ProgressReportPage::class)->name('reports.show');
         Route::get('/{projectUuid}/dokumen/{attachmentUuid}', ProjectAttachmentController::class)->name('attachments.show');
+    });
+
+    // BP3: Bank Projek (rekod SPPICT v1, baca sahaja). Akses ikut ProjectPolicy@viewAny; Superadmin tiada akses.
+    Route::middleware('not-role:superadmin')->prefix('bank-projek')->name('bank-projects.')->group(function () {
+        Route::get('/', \App\Livewire\BankProjects\BankProjectList::class)->middleware('can:viewAny,' . \App\Models\Project::class)->name('index');
+        Route::get('/eksport.xlsx', \App\Http\Controllers\BankProjectExportController::class)->name('export');
     });
 
     Route::get('/admin/agencies', AgencyManagement::class)->middleware('role:pentadbir_urus_setia')->name('admin.agencies');
@@ -125,6 +137,7 @@ Route::middleware(['auth', 'verified', 'active', 'password.changed'])->group(fun
         ->name('meetings.minutes');
 
     Route::get('/admin/service-schemes', ServiceSchemeManagement::class)->middleware('role:superadmin')->name('admin.service-schemes');
+    Route::get('/admin/agency-categories', AgencyCategoryManagement::class)->middleware('role:superadmin')->name('admin.agency-categories');
 
     Route::get('/admin/grades', GradeManagement::class)->middleware('role:superadmin')->name('admin.grades');
 

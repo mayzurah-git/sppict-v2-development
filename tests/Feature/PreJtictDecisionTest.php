@@ -376,7 +376,9 @@ class PreJtictDecisionTest extends TestCase
             ->all();
         $this->assertEqualsCanonicalizing(
             ['preJtictDecisions', 'preJtictAmendmentDecision', 'preJtictEarliestDate', 'openPreJtictModal', 'closePreJtictModal', 'submitPreJtictDecision',
-                'preJtictAcceptanceBlocker', 'submitJtictDecision', 'decisionHistory' /* PP4.3B: paparan sejarah, baca sahaja */],
+                'preJtictAcceptanceBlocker', 'submitJtictDecision', 'decisionHistory' /* PP4.3B: paparan sejarah, baca sahaja */,
+                'legacyDecisionHistory' /* BP3: sejarah keputusan SPPICT v1, baca sahaja */,
+                'choosePreJtict', 'confirmPreJtict' /* reka bentuk 15/12/2026: pilih dalam panel + semakan sebelum dialog pengesahan */],
             $actions
         );
 
@@ -438,12 +440,13 @@ class PreJtictDecisionTest extends TestCase
             ->assertSee('Agensi JKR', false)
             ->assertSee('Ali Pemohon')
             ->assertSee($this->meeting->label())
-            ->assertSee('Lengkap – Menunggu Keputusan Pra JTICT')
+            ->assertSee('Disahkan Lengkap') // reka bentuk 15/12/2026: tiada lajur status (semua Lengkap)
             ->assertSee(route('application.view', $pending->uuid))
             ->assertDontSee('Projek Dihantar')
             ->assertDontSee('Projek Sudah Diterima')
             ->assertDontSee('Projek Dipadam')
-            ->assertSee('Perlu Semakan Manual (1)')
+            ->assertSee('Perlu semakan manual · 1')
+            ->assertSee('Sebab: tiada Mesyuarat JTICT')
             ->assertSee('Projek Lama Tanpa Mesyuarat');
 
         // Rekod lama tanpa Mesyuarat JTICT tidak diproses secara automatik
@@ -454,7 +457,7 @@ class PreJtictDecisionTest extends TestCase
         $this->actingAs($this->urusSetia)->get('/dashboard')
             ->assertOk()
             ->assertSee('Keputusan Pra JTICT')
-            ->assertSee('menunggu keputusan Pra JTICT direkodkan')
+            ->assertSee('Menunggu keputusan Pra JTICT.')
             ->assertSee(route('pre-jtict.index'));
     }
 

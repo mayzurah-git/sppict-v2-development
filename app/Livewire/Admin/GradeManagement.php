@@ -21,9 +21,30 @@ class GradeManagement extends Component
     public string $description = '';
     public bool $is_active = true;
 
+    // Reka bentuk 24/11/2026: tab status dan dialog padam dalam sistem.
+    public string $statusFilter = '';
+    public ?string $deletingUuid = null;
+
     public function updatingSearch(): void
     {
         $this->resetPage();
+    }
+
+    public function setStatusFilter(string $status): void
+    {
+        $this->statusFilter = in_array($status, ['active', 'inactive'], true) ? $status : '';
+        $this->resetPage();
+    }
+
+    public function confirmDelete(string $uuid): void
+    {
+        $this->ensureSuperadmin();
+        $this->deletingUuid = Grade::where('uuid', $uuid)->whereNotNull('code')->value('uuid');
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->deletingUuid = null;
     }
 
     public function mount(): void
@@ -121,6 +142,7 @@ class GradeManagement extends Component
     public function delete(string $uuid): void
     {
         $this->ensureSuperadmin();
+        $this->deletingUuid = null;
 
         $grade = Grade::where('uuid', $uuid)->firstOrFail();
         abort_if($grade->code === null, 403, 'Gred legacy tidak boleh dipadam.');
@@ -148,20 +170,45 @@ class GradeManagement extends Component
 
     public function render()
     {
-        $grades = Grade::query()
-            ->withCount('positions')
+        $base = fn () => Grade::query()
             ->when($this->search, function ($query): void {
                 $query->where(function ($query): void {
                     $query->where('code', 'like', '%' . $this->search . '%')
                         ->orWhere('name', 'like', '%' . $this->search . '%');
                 });
-            })
+            });
+
+        $statusCounts = $base()->toBase()->selectRaw('is_active, count(*) as total')->groupBy('is_active')->pluck('total', 'is_active');
+
+        // Gred 1–15 dipaparkan dalam satu halaman (reka bentuk 24/11/2026); rekod legacy di bawah.
+        $grades = $base()
+            ->with(['positions' => fn ($query) => $query->select('positions.id', 'positions.title')->orderBy('title')])
+            ->withCount([
+                'positions',
+                'users',
+                // Padam disekat jika ada Jawatan/pengguna, termasuk yang telah dipadam (selaras dengan delete()).
+                'positions as all_positions_count' => fn ($query) => $query->withTrashed(),
+                'users as all_users_count' => fn ($query) => $query->withTrashed(),
+            ])
+            ->when($this->statusFilter !== '', fn ($query) => $query->where('is_active', $this->statusFilter === 'active'))
             ->orderByRaw('code IS NULL')
             ->orderByRaw('CAST(code AS UNSIGNED)')
-            ->paginate(10);
+            ->paginate(25);
+
+        $editing = $this->showModal && $this->gradeUuid
+            ? Grade::where('uuid', $this->gradeUuid)->withCount('users')->first()
+            : null;
 
         return view('livewire.admin.grade-management', [
             'grades' => $grades,
+            'counts' => [
+                '' => $statusCounts->sum(),
+                'active' => (int) ($statusCounts[1] ?? 0),
+                'inactive' => (int) ($statusCounts[0] ?? 0),
+            ],
+            // Amaran dalam modal: gred aktif yang digunakan pengguna hendak dinyahaktifkan.
+            'affectedUsers' => $editing && $editing->is_active && ! $this->is_active ? $editing->users_count : null,
+            'deleting' => $this->deletingUuid ? Grade::where('uuid', $this->deletingUuid)->first() : null,
         ]);
     }
 }

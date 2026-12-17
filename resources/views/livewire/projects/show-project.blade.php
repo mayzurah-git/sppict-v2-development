@@ -20,6 +20,9 @@
                 @if ($project->isLegacy())
                     <span class="text-xs font-bold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-md">SPPICT v1</span>
                 @endif
+                @if ($this->awaitingV2Officer)
+                    <span class="text-xs font-bold text-amber-800 bg-amber-50 ring-1 ring-amber-200 px-2.5 py-1 rounded-md">Menunggu Pegawai v2</span>
+                @endif
                 @if ($project->isAwaitingJpict())
                     <span class="text-xs font-bold text-amber-800 bg-amber-50 ring-1 ring-amber-200 px-2.5 py-1 rounded-md">Menunggu JPICT</span>
                 @endif
@@ -46,6 +49,20 @@
 
     @if (! $canManageReports && ! $project->isReadOnly())
         <div class="p-3 bg-slate-50 border border-slate-200 text-slate-600 text-xs rounded-xl">Paparan baca sahaja. Jadual dan kemajuan dikemas kini oleh Pegawai Utama / Pegawai Kedua projek yang aktif.</div>
+    @endif
+
+    {{-- BP3 (BP0 §F): projek SPPICT v1 yang masih berjalan --}}
+    @if ($this->awaitingV2Officer)
+        <div class="p-4 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl">
+            <span class="font-bold">Menunggu Pegawai v2.</span> Projek ini dipindahkan daripada SPPICT v1 dan masih berjalan. Urus Setia perlu melantik Pegawai Utama berakaun SPPICT v2 melalui halaman permohonan (Kemaskini Pegawai) sebelum jadual dan kemajuan boleh dikemas kini.
+            @if ($application && $user->can('manageOfficers', $application))
+                <a href="{{ route('application.view', $application->uuid) }}" class="ml-1 font-bold underline">Lantik pegawai →</a>
+            @endif
+        </div>
+    @elseif ($this->legacyScheduleIncomplete)
+        <div class="p-4 bg-sky-50 border border-sky-200 text-sky-900 text-xs rounded-xl">
+            <span class="font-bold">Jadual belum lengkap.</span> Tetapkan Tarikh Mula / Tamat Projek dan tarikh sasaran bagi aktiviti yang belum siap melalui <span class="font-bold">Pinda Jadual</span>. Aktiviti yang telah siap dalam SPPICT v1 akan menggunakan tarikh siap v1 sebagai tarikh sasaran. Sehingga jadual lengkap, kemajuan dirancang tidak dikira dan projek tidak dikira lewat.
+        </div>
     @endif
 
     {{-- Ringkasan --}}
@@ -87,8 +104,21 @@
                     @endif
                 </dd>
             </div>
-            <div><dt class="text-slate-400">Dimulakan oleh</dt><dd class="font-semibold text-slate-800">{{ $project->starter?->name ?? '-' }}{{ $project->started_at ? ', ' . $project->started_at->format('d/m/Y') : '' }}</dd></div>
+            <div><dt class="text-slate-400">Dimulakan oleh</dt><dd class="font-semibold text-slate-800">{{ $project->starter?->name ?? ($project->isLegacy() ? 'SPPICT v1' : '-') }}{{ $project->started_at ? ', ' . $project->started_at->format('d/m/Y') : '' }}</dd></div>
+            {{-- BP3: maklumat SST daripada SPPICT v1 --}}
+            @if ($project->isLegacy())
+                <div><dt class="text-slate-400">Syarikat (SST v1)</dt><dd class="font-semibold text-slate-800">{{ $project->contractor_name ?: '-' }}</dd></div>
+                <div><dt class="text-slate-400">Nilai Kontrak (SST v1)</dt><dd class="font-semibold text-slate-800 tabular-nums">{{ $project->actual_cost !== null ? 'RM ' . number_format((float) $project->actual_cost, 2) : '-' }}</dd></div>
+                <div><dt class="text-slate-400">Tempoh Kontrak (SST v1)</dt><dd class="font-semibold text-slate-800 tabular-nums">{{ $project->start_date?->format('d/m/Y') ?? '-' }} – {{ $project->end_date?->format('d/m/Y') ?? '-' }}</dd></div>
+            @endif
         </dl>
+
+        @if ($project->isLegacy() && filled($project->legacy_notes))
+            <div class="mt-4 p-3 bg-purple-50/60 border border-purple-100 rounded-xl text-xs">
+                <p class="font-bold text-purple-900">Catatan SPPICT v1</p>
+                <p class="mt-1 text-slate-700 whitespace-pre-line">{{ $project->legacy_notes }}</p>
+            </div>
+        @endif
 
         @if ($application && $user->can('view', $application))
             <a href="{{ route('application.view', $application->uuid) }}" class="inline-flex mt-4 text-xs font-bold text-sky-800 hover:underline">Lihat permohonan projek →</a>
@@ -254,7 +284,12 @@
                                     @endif
                                 </td>
                                 <td class="p-3 tabular-nums">{{ $activity->target_date?->format('d/m/Y') ?? '-' }}</td>
-                                <td class="p-3 tabular-nums">{{ $activity->actual_completion_date?->format('d/m/Y') ?? '-' }}</td>
+                                <td class="p-3 tabular-nums">
+                                    {{ $activity->actual_completion_date?->format('d/m/Y') ?? '-' }}
+                                    @if ($activity->completion_date_estimated)
+                                        <span class="block text-[10px] font-semibold text-purple-700" title="Tarikh rekod SPPICT v1 digunakan sebagai anggaran (tiada tarikh sebenar dalam v1)">Anggaran (v1)</span>
+                                    @endif
+                                </td>
                                 <td class="p-3"><span class="inline-flex px-2 py-0.5 rounded-md text-[11px] font-bold ring-1 {{ $status->badgeClasses() }}">{{ $status->label() }}</span></td>
                                 @if ($canManage)
                                     <td class="p-3 text-right whitespace-nowrap">
@@ -393,8 +428,11 @@
     @if ($showScheduleModal)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
             <div class="bg-white rounded-2xl shadow-xl w-full max-w-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="tajuk-pinda-jadual">
-                <h3 id="tajuk-pinda-jadual" class="text-base font-bold text-slate-800 border-b pb-2">Pinda Jadual Projek</h3>
+                <h3 id="tajuk-pinda-jadual" class="text-base font-bold text-slate-800 border-b pb-2">{{ $this->legacyScheduleIncomplete ? 'Lengkapkan Jadual Projek (SPPICT v1)' : 'Pinda Jadual Projek' }}</h3>
                 <p class="text-[11px] text-slate-500">Pindaan tidak memerlukan kelulusan Urus Setia. Setiap tarikh yang berubah direkodkan dalam sejarah bersama justifikasi; jadual terdahulu tidak dipadam.</p>
+                @if ($project->isLegacy())
+                    <p class="text-[11px] text-purple-800">Aktiviti yang telah siap dalam SPPICT v1 dan dibiarkan kosong akan menggunakan tarikh siap v1 sebagai tarikh sasaran.</p>
+                @endif
                 @error('schedule') <div class="p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl">{{ $message }}</div> @enderror
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -415,7 +453,11 @@
                         <p class="text-xs font-bold text-slate-700">{{ $project->is_phased ? 'Fasa ' . $phase->phase_number . ($phase->name ? ' – ' . $phase->name : '') : 'Tarikh Sasaran Aktiviti' }}</p>
                         @foreach ($phase->activities as $activity)
                             <div wire:key="pinda-{{ $activity->uuid }}" class="grid grid-cols-1 sm:grid-cols-[1fr_12rem] gap-2 items-center">
-                                <label for="pinda-{{ $activity->uuid }}" class="text-xs text-slate-700">{{ $activity->sequence }}. {{ $activity->name }}</label>
+                                <label for="pinda-{{ $activity->uuid }}" class="text-xs text-slate-700">{{ $activity->sequence }}. {{ $activity->name }}
+                                    @if ($project->isLegacy() && $activity->is_completed && $activity->actual_completion_date)
+                                        <span class="block text-[10px] text-purple-700">Siap (v1): {{ $activity->actual_completion_date->format('d/m/Y') }}</span>
+                                    @endif
+                                </label>
                                 <div>
                                     <input id="pinda-{{ $activity->uuid }}" type="date" wire:model="targetDates.{{ $activity->uuid }}" class="{{ $inputClass }}">
                                     @error("activities.{$activity->uuid}") <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror

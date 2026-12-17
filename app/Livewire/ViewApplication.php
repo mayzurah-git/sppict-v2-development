@@ -21,12 +21,20 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
+use App\Services\LegacyDocumentService;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 class ViewApplication extends Component
 {
+    use WithFileUploads;
+
     public Application $application;
+
+    // --- BP4: DOKUMEN MANUAL REKOD SPPICT v1 (URUS SETIA) ---
+    public string $legacyDocumentType = 'PROPOSAL_PAPER';
+    public $legacyDocument = null;
 
     // --- MODAL TUKAR PEGAWAI BERTANGGUNGJAWAB ---
     public bool $showHandoverModal = false;
@@ -158,7 +166,7 @@ class ViewApplication extends Component
     private function finishReview(?string $message = null, ?string $error = null): void
     {
         $this->application->refresh();
-        unset($this->reviews, $this->amendmentRemarks);
+        unset($this->reviews, $this->amendmentRemarks, $this->panelContext);
         $this->showReviewModal = false;
         $this->reviewDecision = '';
         $this->reviewRemarks = '';
@@ -183,6 +191,59 @@ class ViewApplication extends Component
             ->orderByDesc('decision_date')
             ->orderByDesc('id')
             ->get();
+    }
+
+    /** BP4 (BP-3): Urus Setia memuat naik dokumen PDF pada rekod SPPICT v1. */
+    public function uploadLegacyDocument(LegacyDocumentService $service): void
+    {
+        $this->resetErrorBag();
+        $this->authorize('manageLegacyDocuments', $this->application);
+
+        try {
+            $document = $service->upload($this->application, Auth::user(), $this->legacyDocumentType, $this->legacyDocument);
+        } catch (AuthorizationException $e) {
+            session()->flash('document_error', $e->getMessage());
+
+            return;
+        }
+
+        $this->reset('legacyDocument');
+        $this->application->load('documents');
+        session()->flash('document_message', "{$document->typeLabel()} berjaya dimuat naik.");
+    }
+
+    /** BP4: padam (soft delete) dokumen yang dimuat naik secara manual pada rekod SPPICT v1. */
+    public function deleteLegacyDocument(string $documentUuid, LegacyDocumentService $service): void
+    {
+        $this->authorize('manageLegacyDocuments', $this->application);
+
+        try {
+            $service->delete($this->application, Auth::user(), $documentUuid);
+        } catch (AuthorizationException $e) {
+            session()->flash('document_error', $e->getMessage());
+
+            return;
+        }
+
+        $this->application->load('documents');
+        session()->flash('document_message', 'Dokumen berjaya dipadam.');
+    }
+
+    /** BP3: sejarah keputusan SPPICT v1 seperti asal (termasuk "Batal"), baca sahaja. */
+    #[Computed]
+    public function legacyDecisionHistory(): Collection
+    {
+        return $this->application->isLegacy() ? $this->application->legacyDecisions()->get() : new Collection();
+    }
+
+    /**
+     * BP3 (BP0 §F): rekod v1 yang belum mempunyai Pegawai Utama berakaun v2 ("Menunggu Pegawai v2").
+     */
+    #[Computed]
+    public function awaitingV2Officer(): bool
+    {
+        return $this->application->isLegacy()
+            && ! $this->officerHistory->whereNull('ended_at')->contains(fn ($officer) => $officer->user_id !== null);
     }
 
     /**
@@ -267,11 +328,8 @@ class ViewApplication extends Component
                 Auth::user(),
             );
         } catch (ValidationException $e) {
-            $fields = ['decision' => 'preJtictDecision', 'remarks' => 'preJtictRemarks', 'decisionDate' => 'preJtictDate'];
 
-            throw ValidationException::withMessages(collect($e->errors())
-                ->mapWithKeys(fn (array $messages, string $key) => [$fields[$key] ?? 'preJtictDecision' => $messages])
-                ->all());
+            throw $this->decisionErrors($e, 'preJtict');
         } catch (AuthorizationException) {
             $this->finishPreJtict(error: 'Keputusan Pra JTICT tidak boleh direkodkan bagi permohonan ini pada status semasa.');
 
@@ -296,7 +354,7 @@ class ViewApplication extends Component
     private function finishPreJtict(?string $message = null, ?string $error = null): void
     {
         $this->application->refresh();
-        unset($this->preJtictDecisions, $this->preJtictAmendmentDecision, $this->preJtictEarliestDate, $this->preJtictAcceptanceBlocker, $this->decisionHistory);
+        unset($this->preJtictDecisions, $this->preJtictAmendmentDecision, $this->preJtictEarliestDate, $this->preJtictAcceptanceBlocker, $this->decisionHistory, $this->panelContext);
         $this->showPreJtictModal = false;
         $this->preJtictDecision = '';
         $this->preJtictDate = '';
@@ -382,11 +440,8 @@ class ViewApplication extends Component
                 Auth::user(),
             );
         } catch (ValidationException $e) {
-            $fields = ['decision' => 'jtictDecision', 'remarks' => 'jtictRemarks', 'decisionDate' => 'jtictDate'];
 
-            throw ValidationException::withMessages(collect($e->errors())
-                ->mapWithKeys(fn (array $messages, string $key) => [$fields[$key] ?? 'jtictDecision' => $messages])
-                ->all());
+            throw $this->decisionErrors($e, 'jtict');
         } catch (AuthorizationException) {
             $this->finishJtict(error: 'Keputusan Mesyuarat JTICT tidak boleh direkodkan bagi permohonan ini pada status semasa.');
 
@@ -407,7 +462,7 @@ class ViewApplication extends Component
     private function finishJtict(?string $message = null, ?string $error = null): void
     {
         $this->application->refresh();
-        unset($this->jtictPendingReason, $this->decisionHistory);
+        unset($this->jtictPendingReason, $this->decisionHistory, $this->panelContext);
         $this->showJtictModal = false;
         $this->jtictDecision = '';
         $this->jtictDate = '';
@@ -419,6 +474,198 @@ class ViewApplication extends Component
         if ($error) {
             session()->flash('review_error', $error);
         }
+    }
+
+    // --- PANEL KEPUTUSAN (reka bentuk Semakan / Rekod Pra JTICT / Rekod JTICT, diluluskan 15/12/2026) ---
+
+    /**
+     * Pilih keputusan dalam panel (tarikh & ulasan yang telah diisi dikekalkan). "Diterima" disekat jika
+     * mesyuarat tidak sah; sekatan sebenar kekal dalam ApplicationDecisionService.
+     */
+    public function choosePreJtict(string $decision): void
+    {
+        $this->authorize('decidePreJtict', $this->application);
+
+        $choice = $this->preJtictDecisionFrom($decision);
+        if ($choice === ApplicationDecision::Accepted && $this->preJtictAcceptanceBlocker) {
+            return;
+        }
+
+        $this->preJtictDecision = $choice->value;
+        $this->showPreJtictModal = false;
+        $this->resetErrorBag();
+    }
+
+    /**
+     * Semak borang (peraturan sama dengan rekod sebenar) dan buka dialog pengesahan.
+     */
+    public function confirmPreJtict(ApplicationDecisionService $service): void
+    {
+        $this->confirmDecision($service, DecisionStage::PreJtict);
+    }
+
+    public function chooseJtict(string $decision): void
+    {
+        $this->authorize('decideJtict', $this->application);
+
+        $this->jtictDecision = $this->jtictDecisionFrom($decision)->value;
+        $this->showJtictModal = false;
+        $this->resetErrorBag();
+    }
+
+    public function confirmJtict(ApplicationDecisionService $service): void
+    {
+        $this->confirmDecision($service, DecisionStage::Jtict);
+    }
+
+    private function confirmDecision(ApplicationDecisionService $service, DecisionStage $stage): void
+    {
+        $pre = $stage === DecisionStage::PreJtict;
+        $prefix = $pre ? 'preJtict' : 'jtict';
+        $this->resetErrorBag();
+
+        if ($this->{"{$prefix}Decision"} === '') {
+            $this->addError("{$prefix}Decision", 'Sila pilih keputusan.');
+
+            return;
+        }
+
+        $decision = $pre ? $this->preJtictDecisionFrom($this->preJtictDecision) : $this->jtictDecisionFrom($this->jtictDecision);
+
+        $this->application->refresh();
+        if (Auth::user()->hasRole('pentadbir_urus_setia') && $this->application->statusEnum() !== $stage->requiredStatus()) {
+            $pre
+                ? $this->finishPreJtict(error: 'Keputusan Pra JTICT bagi permohonan ini telah direkodkan atau permohonan tidak lagi menunggu keputusan.')
+                : $this->finishJtict(error: 'Keputusan Mesyuarat JTICT bagi permohonan ini telah direkodkan atau permohonan tidak lagi menunggu keputusan.');
+
+            return;
+        }
+
+        $this->authorize($pre ? 'decidePreJtict' : 'decideJtict', $this->application);
+
+        try {
+            $date = $this->{"{$prefix}Date"};
+            $service->precheck($this->application, $stage, $decision, $this->{"{$prefix}Remarks"}, $date !== '' ? $date : null, Auth::user());
+        } catch (ValidationException $e) {
+            throw $this->decisionErrors($e, $prefix);
+        } catch (AuthorizationException) {
+            $pre
+                ? $this->finishPreJtict(error: 'Keputusan Pra JTICT tidak boleh direkodkan bagi permohonan ini pada status semasa.')
+                : $this->finishJtict(error: 'Keputusan Mesyuarat JTICT tidak boleh direkodkan bagi permohonan ini pada status semasa.');
+
+            return;
+        }
+
+        $this->{$pre ? 'showPreJtictModal' : 'showJtictModal'} = true;
+    }
+
+    /**
+     * Petakan ralat servis (decision, remarks, decisionDate, meetingId) ke medan borang komponen.
+     */
+    private function decisionErrors(ValidationException $e, string $prefix): ValidationException
+    {
+        $fields = ['decision' => "{$prefix}Decision", 'remarks' => "{$prefix}Remarks", 'decisionDate' => "{$prefix}Date"];
+
+        return ValidationException::withMessages(collect($e->errors())
+            ->mapWithKeys(fn (array $messages, string $key) => [$fields[$key] ?? "{$prefix}Decision" => $messages])
+            ->all());
+    }
+
+    /**
+     * Semakan pantas (dijana sistem, rujukan sahaja; May minta dikekalkan 15/12/2026).
+     *
+     * @return array<int, array{label: string, detail: string, state: string}>
+     */
+    #[Computed]
+    public function quickChecks(): array
+    {
+        $app = $this->application;
+        $docs = $app->documents->pluck('document_type');
+        $itemCount = $app->details->count();
+        $itemsTotal = round((float) $app->details->sum('total_cost'), 2);
+        $subtotal = round((float) ($app->subtotal_cost ?? 0), 2);
+        $ceiling = (float) ($app->ceiling_cost ?? 0);
+        $total = (float) ($app->total_cost ?? 0);
+        $primary = $this->officerHistory->whereNull('ended_at')->first(fn ($officer) => $officer->role === OfficerRole::Primary);
+        $primaryInAgency = $primary?->user_id && User::whereKey($primary->user_id)->where('agency_id', $app->agency_id)->exists();
+
+        $checks = [
+            $docs->contains('PROPOSAL_PAPER')
+                ? ['label' => 'Kertas Cadangan', 'detail' => 'dimuat naik (wajib)', 'state' => 'ok']
+                : ['label' => 'Kertas Cadangan', 'detail' => 'belum dimuat naik (wajib)', 'state' => 'fail'],
+            $docs->contains('PRESENTATION_SLIDE_JTICT')
+                ? ['label' => 'Slaid Pembentangan', 'detail' => 'dilampirkan', 'state' => 'ok']
+                : ['label' => 'Slaid Pembentangan', 'detail' => 'tidak dilampirkan', 'state' => 'warn'],
+            match (true) {
+                $itemCount === 0 => ['label' => 'Perincian item', 'detail' => 'tiada item', 'state' => 'fail'],
+                abs($itemsTotal - $subtotal) < 0.01 => ['label' => 'Perincian item', 'detail' => "{$itemCount} item · sepadan dengan jumlah kecil", 'state' => 'ok'],
+                default => ['label' => 'Perincian item', 'detail' => "{$itemCount} item · jumlah item (RM " . number_format($itemsTotal, 2) . ') tidak sepadan dengan jumlah kecil', 'state' => 'warn'],
+            },
+        ];
+
+        if ($ceiling > 0) {
+            $percent = (int) round($total / $ceiling * 100);
+            $checks[] = ['label' => 'Kos siling', 'detail' => 'jumlah RM ' . number_format($total, 2) . " · {$percent}% daripada siling", 'state' => match (true) {
+                $total > $ceiling => 'fail',
+                $percent >= 90 => 'warn',
+                default => 'ok',
+            }];
+        }
+
+        $checks[] = $primaryInAgency
+            ? ['label' => 'Pegawai Utama', 'detail' => 'aktif dalam agensi ' . ($app->agency?->code ?? ''), 'state' => 'ok']
+            : ['label' => 'Pegawai Utama', 'detail' => $primary ? 'tidak lagi dalam agensi pemohon' : 'tiada pegawai dilantik', 'state' => 'fail'];
+
+        return $checks;
+    }
+
+    /**
+     * Konteks panel keputusan: tarikh mula menunggu dan ulasan peringkat terdahulu untuk rujukan.
+     *
+     * @return array{since: ?Carbon, days: ?int, sinceText: string, prev: ?array{title: string, text: ?string, tone: string}}
+     */
+    #[Computed]
+    public function panelContext(): array
+    {
+        $app = $this->application;
+        $since = null;
+        $sinceText = '';
+        $prev = null;
+
+        switch ($app->statusEnum()) {
+            case ApplicationStatus::Submitted:
+                $submitted = $this->reviews->first(fn (ApplicationReview $review) => $review->toStatus() === ApplicationStatus::Submitted);
+                $since = $submitted?->created_at ?? $app->updated_at;
+                $resubmitted = $submitted?->isResubmission() ?? false;
+                $sinceText = ($resubmitted ? 'dihantar semula ' : 'dihantar ') . $since?->format('d/m/Y');
+                if ($resubmitted && $submitted->from_status === ApplicationStatus::PreJtictAmendment->value) {
+                    $amendment = $this->preJtictDecisions->first(fn (ApplicationDecisionRecord $record) => $record->decision === ApplicationDecision::AmendmentRequired);
+                    $prev = $amendment ? ['title' => 'Ulasan Pra JTICT (Ditolak dengan Pindaan) terdahulu (' . $amendment->decision_date->format('d/m/Y') . ')', 'text' => $amendment->remarks, 'tone' => 'orange'] : null;
+                } elseif ($resubmitted) {
+                    $amendment = $this->reviews->first(fn (ApplicationReview $review) => $review->toStatus() === ApplicationStatus::NeedsAmendment);
+                    $prev = $amendment ? ['title' => 'Ulasan Tidak Lengkap terdahulu (' . $amendment->created_at->format('d/m/Y') . ')', 'text' => $amendment->remarks, 'tone' => 'purple'] : null;
+                }
+                break;
+            case ApplicationStatus::Complete:
+                $complete = $this->reviews->first(fn (ApplicationReview $review) => $review->toStatus() === ApplicationStatus::Complete);
+                $since = $complete?->created_at;
+                $sinceText = 'Disahkan Lengkap ' . $since?->format('d/m/Y');
+                $prev = $complete ? ['title' => 'Semakan kelengkapan: Lengkap (' . $complete->created_at->format('d/m/Y') . ($complete->user ? ' · ' . $complete->user->name : '') . ')', 'text' => $complete->remarks, 'tone' => 'green'] : null;
+                break;
+            case ApplicationStatus::InJtict:
+                $accepted = $this->preJtictDecisions->first();
+                $since = $accepted?->decision_date;
+                $sinceText = 'Pra JTICT Diterima ' . $since?->format('d/m/Y');
+                $prev = $accepted ? ['title' => 'Keputusan Pra JTICT: ' . $accepted->decision->label() . ' (' . $accepted->decision_date->format('d/m/Y') . ')', 'text' => $accepted->remarks, 'tone' => 'green'] : null;
+                break;
+        }
+
+        return [
+            'since' => $since,
+            'days' => $since ? (int) $since->copy()->startOfDay()->diffInDays(today()) : null,
+            'sinceText' => $sinceText,
+            'prev' => $prev,
+        ];
     }
 
     // --- PP4.3C: SALIN PERMOHONAN (KAJI SEMULA) ---
