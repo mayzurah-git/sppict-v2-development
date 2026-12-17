@@ -75,7 +75,7 @@ class ProjectReportService
      */
     public function availablePeriods(Project $project): array
     {
-        $start = ($project->planned_start_date ?? $project->started_at)?->copy()->startOfMonth();
+        $start = $project->reportingStartDate(); // KP1 (K7): dari bulan Mulakan Pemantauan
         if ($start === null) {
             return [];
         }

@@ -546,12 +546,17 @@ class ProjectProgressTest extends TestCase
             $dates[$activity->id] = sprintf('2027-%02d-15', $index + 1);
         }
 
-        return app(ProjectMonitoringService::class)->start($application->fresh(), $this->primary, [
+        $project = app(ProjectMonitoringService::class)->start($application->fresh(), $this->primary, [
             'is_phased' => false,
             'planned_start_date' => '2027-01-01',
             'planned_end_date' => '2027-12-31',
             'phases' => [['name' => '', 'activities' => $dates]],
         ]);
+
+        // KP1 (K7): Laporan Bulanan bermula dari bulan Mulakan Pemantauan; ujian ini mengandaikan Januari 2027.
+        $project->forceFill(['started_at' => '2027-01-02 09:00:00'])->save();
+
+        return $project->fresh();
     }
 
     private function activity(Project $project, int $sequence): ProjectProgressActivity

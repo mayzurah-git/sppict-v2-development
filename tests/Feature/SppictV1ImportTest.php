@@ -209,11 +209,15 @@ class SppictV1ImportTest extends TestCase
         $this->assertNull($historical->planned_progress_percent);
         $this->assertFalse($this->colleague()->can('manage', $historical));
 
-        // 2024, Lulus, kemajuan, belum selesai -> Dalam Pelaksanaan; tarikh SST sebagai cadangan jadual
+        // 2024, Lulus, kemajuan, belum selesai -> Dalam Pelaksanaan. KP1 (K10, K1, K6): Tarikh SST v1 direkod dan
+        // Tempoh Projek = Tarikh SST hingga Tarikh Tamat Kontrak.
         $ongoing = Application::where('legacy_id', 102)->sole()->project;
         $this->assertSame(ProjectStatus::InProgress, $ongoing->status);
-        $this->assertSame(['Syarikat Contoh Sdn Bhd', '95000.00', '2024-03-01', '2025-02-28'],
-            [$ongoing->contractor_name, $ongoing->actual_cost, $ongoing->planned_start_date->toDateString(), $ongoing->planned_end_date->toDateString()]);
+        $this->assertSame(['Syarikat Contoh Sdn Bhd', '95000.00', '2024-02-15', '2024-03-01', '2025-02-28', '2024-02-15', '2025-02-28'],
+            [$ongoing->contractor_name, $ongoing->actual_cost, $ongoing->sst_date->toDateString(), $ongoing->start_date->toDateString(), $ongoing->end_date->toDateString(),
+                $ongoing->planned_start_date->toDateString(), $ongoing->planned_end_date->toDateString()]);
+        $this->assertTrue($ongoing->hasSst());
+        $this->assertSame('SST', $ongoing->activities()->where('sequence', 3)->sole()->kind->value);
         $this->assertStringContainsString('Akuan Siap Kerja (SPPICT v1): 20/09/2024', $ongoing->legacy_notes);   // BP-14
 
         // 2024, Lulus, tiada kemajuan -> tiada projek; Belum Dimulakan Pemantauan (BP-17)
@@ -299,6 +303,19 @@ class SppictV1ImportTest extends TestCase
             ->pluck('legacy_id')->all();
 
         $this->assertSame([103], $awaiting);
+    }
+
+    public function test_v1_extra_activity_details_are_stored_on_the_activity(): void
+    {
+        $this->importer()->run(dryRun: false);
+
+        // KP1 (K11): Tarikh Mula / Tutup Iklan v1 disimpan pada aktiviti Proses Perolehan, bukan catatan.
+        $project = Application::where('legacy_id', 101)->sole()->project;
+        $procurement = $project->activities()->where('kind', 'PROCUREMENT')->sole();
+
+        $this->assertSame(['advert_start_date' => '2021-04-01', 'advert_end_date' => '2021-04-10'], $procurement->details);
+        $this->assertSame(['Tarikh Mula Iklan' => '01/04/2021', 'Tarikh Tutup Iklan' => '10/04/2021'], $procurement->detailLines());
+        $this->assertStringNotContainsString('iklan', strtolower((string) $project->legacy_notes));
     }
 
     public function test_procurement_type_override_for_v1_294(): void

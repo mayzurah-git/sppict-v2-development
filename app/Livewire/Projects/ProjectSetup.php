@@ -66,7 +66,7 @@ class ProjectSetup extends Component
     {
         return $this->projectUuid
             ? $this->project->application
-            : Application::with(['agency:id,code,name', 'procurementType'])->where('uuid', $this->applicationUuid)->firstOrFail();
+            : Application::with(['agency:id,code,name', 'procurementType', 'latestJtictDecision'])->where('uuid', $this->applicationUuid)->firstOrFail();
     }
 
     #[Computed]

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\ActivityKind;
 use App\Enums\ProjectStatus;
 use App\Enums\ScheduleField;
 use App\Models\Application;
@@ -172,15 +173,18 @@ class ProjectMonitoringService
             }
 
             $justification = trim((string) $justification);
-            if ($justification === '') {
-                throw ValidationException::withMessages(['justification' => 'Justifikasi pindaan jadual wajib diisi.']);
-            }
             if (mb_strlen($justification) > 2000) {
                 throw ValidationException::withMessages(['justification' => 'Justifikasi tidak boleh melebihi 2000 aksara.']);
             }
 
             $start = $this->date($input['planned_start_date'] ?? null);
             $end = $this->date($input['planned_end_date'] ?? null);
+
+            // KP1 (K1, K6, K9): selepas SST, Tarikh Mula Projek dikunci pada Tarikh SST; pindaan Tarikh Tamat ialah
+            // lanjutan masa (EOT) dan turut mengemas kini Tarikh Tamat Kontrak.
+            if ($locked->hasSst()) {
+                $start = $locked->sst_date->copy()->startOfDay();
+            }
             $this->validateProjectDates($start, $end);
 
             $activities = $locked->activities()->get();
@@ -202,9 +206,16 @@ class ProjectMonitoringService
                     continue;
                 }
 
+                // Tarikh sasaran pilihan (17/12/2026): tarikh kosong boleh kekal kosong; tarikh yang telah ditetapkan
+                // tidak boleh dikosongkan semula.
                 if ($date === null) {
-                    $errors[$key] = "Tarikh sasaran bagi \"{$activity->name}\" wajib diisi.";
-                } elseif ($date->lt($start) || $date->gt($end)) {
+                    if ($activity->target_date !== null) {
+                        $errors[$key] = "Tarikh sasaran bagi \"{$activity->name}\" telah ditetapkan dan tidak boleh dikosongkan.";
+                    } elseif (is_string($value) && trim($value) !== '') {
+                        $errors[$key] = "Tarikh sasaran bagi \"{$activity->name}\" tidak sah.";
+                    }
+                } elseif (! $activity->isPreSst() && ($date->lt($start) || $date->gt($end))) {
+                    // KP1 (K2): aktiviti pra-SST tidak tertakluk kepada Tempoh Projek.
                     $errors[$key] = "Tarikh sasaran bagi \"{$activity->name}\" mesti dalam tempoh projek.";
                 }
 
@@ -235,23 +246,39 @@ class ProjectMonitoringService
                 throw ValidationException::withMessages(['schedule' => 'Tiada perubahan tarikh untuk disimpan.']);
             }
 
+            // I.3: penetapan kali pertama (kosong kepada tarikh) bukan pindaan — tiada justifikasi dan tidak direkod
+            // dalam sejarah. Justifikasi wajib hanya apabila tarikh yang telah ditetapkan diubah.
+            $isAmendment = fn (array $change) => $change[2] !== null;
+            if ($justification === '' && collect($changes)->contains($isAmendment)) {
+                throw ValidationException::withMessages(['justification' => 'Justifikasi pindaan jadual wajib diisi apabila tarikh yang telah ditetapkan diubah.']);
+            }
+
             $batch = (string) Str::uuid();
 
-            foreach ($changes as [$field, $activity, $old, $new]) {
-                ProjectScheduleChange::create([
-                    'batch_uuid' => $batch,
-                    'project_id' => $locked->id,
-                    'project_progress_activity_id' => $activity?->id,
-                    'field' => $field,
-                    'old_value' => $old,
-                    'new_value' => $new,
-                    'justification' => $justification,
-                    'changed_by' => $actor->id,
-                ]);
+            foreach ($changes as $change) {
+                [$field, $activity, $old, $new] = $change;
+
+                if ($isAmendment($change)) {
+                    ProjectScheduleChange::create([
+                        'batch_uuid' => $batch,
+                        'project_id' => $locked->id,
+                        'project_progress_activity_id' => $activity?->id,
+                        'field' => $field,
+                        'old_value' => $old,
+                        'new_value' => $new,
+                        'justification' => $justification,
+                        'changed_by' => $actor->id,
+                    ]);
+                }
 
                 $activity
                     ? $activity->update(['target_date' => $new])
                     : $locked->update([$field === ScheduleField::PlannedStartDate ? 'planned_start_date' : 'planned_end_date' => $new]);
+
+                // KP1 (K9): lanjutan masa selepas SST — Tarikh Tamat Kontrak mengikut Tarikh Tamat Projek.
+                if ($field === ScheduleField::PlannedEndDate && $locked->hasSst()) {
+                    $locked->update(['end_date' => $new]);
+                }
             }
 
             return count($changes);
@@ -396,9 +423,15 @@ class ProjectMonitoringService
                 $date = $current ? $current->target_date : $this->date($value);
                 $key = "phases.{$index}.activities.{$source->id}";
 
-                if ($date === null) {
-                    $errors[$key] = "Tarikh sasaran \"{$source->name}\" (Fasa {$number}) wajib diisi.";
-                } elseif ($date->lt($start) || $date->gt($end)) {
+                // KP1 (K2): aktiviti pra-SST (Penyediaan Dokumen, Proses Perolehan, SST) berlaku sebelum Tempoh Projek.
+                $preSst = ($source->kind ?? ActivityKind::fromName($source->name))?->isPreSst() ?? false;
+
+                // Tarikh sasaran pilihan (keputusan pemilik 17/12/2026): pemantauan boleh dimulakan dengan Tarikh Mula /
+                // Tamat Projek sahaja. Tarikh kosong diisi kemudian melalui Pinda Jadual; sehingga semua tarikh sasaran
+                // ditetapkan, kemajuan dirancang tidak dikira ("Tiada data rancangan").
+                if ($date === null && $current === null && is_string($value) && trim($value) !== '') {
+                    $errors[$key] = "Tarikh sasaran \"{$source->name}\" (Fasa {$number}) tidak sah.";
+                } elseif ($date !== null && ! $preSst && ($date->lt($start) || $date->gt($end))) {
                     $errors[$key] = "Tarikh sasaran \"{$source->name}\" (Fasa {$number}) mesti dalam tempoh projek.";
                 }
 
@@ -450,6 +483,7 @@ class ProjectMonitoringService
                         'project_id' => $project->id,
                         'sequence' => $source->sequence,
                         'name' => $source->name,
+                        'kind' => $source->kind ?? \App\Enums\ActivityKind::fromName($source->name), // KP1
                         'weight' => $source->weight,
                         'requires_document' => $source->requires_document,
                         'document_label' => $source->document_label,

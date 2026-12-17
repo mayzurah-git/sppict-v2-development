@@ -12,7 +12,7 @@
         <div>
             <div class="flex flex-wrap items-center gap-2">
                 <span class="text-xs font-bold text-sky-700 bg-sky-50 px-2.5 py-1 rounded-md">{{ $application->reference_number }}</span>
-                <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md">Lulus JTICT</span>
+                <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md">Lulus JTICT{{ ($jtictDate = $application->latestJtictDecision?->decision_date) ? ' · ' . $jtictDate->format('d/m/Y') : '' }}</span>
                 @if ($application->isLegacy())
                     <span class="text-xs font-bold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-md">SPPICT v1</span>
                 @endif
@@ -92,17 +92,20 @@
                 @else
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl">
                         <div>
-                            <label for="tarikh-mula" class="block text-xs font-bold text-slate-700">Tarikh Mula Projek <span class="text-red-600">*</span></label>
+                            <label for="tarikh-mula" class="block text-xs font-bold text-slate-700">Tarikh Mula Projek (anggaran) <span class="text-red-600">*</span></label>
                             <input id="tarikh-mula" type="date" wire:model.live="plannedStartDate" class="mt-1 {{ $inputClass }}" required>
                             @error('planned_start_date') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
                         </div>
                         <div>
-                            <label for="tarikh-tamat" class="block text-xs font-bold text-slate-700">Tarikh Tamat Projek <span class="text-red-600">*</span></label>
+                            <label for="tarikh-tamat" class="block text-xs font-bold text-slate-700">Tarikh Tamat Projek (anggaran) <span class="text-red-600">*</span></label>
                             <input id="tarikh-tamat" type="date" wire:model.live="plannedEndDate" min="{{ $plannedStartDate }}" class="mt-1 {{ $inputClass }}" required>
                             @error('planned_end_date') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
                         </div>
                     </div>
-                    <p class="text-[11px] text-slate-500">Setiap tarikh sasaran aktiviti mesti dalam tempoh projek.</p>
+                    {{-- KP1 (K1–K3, K6) --}}
+                    <p class="text-[11px] text-slate-500">Tempoh Projek bermula dari <span class="font-semibold">Tarikh SST</span>. Masukkan anggaran jangkaan Tarikh SST dan tarikh tamat kontrak. Tempoh sebenar ditetapkan secara automatik apabila aktiviti SST ditanda siap dan maklumat kontrak direkodkan.</p>
+                    <p class="text-[11px] text-slate-500"><span class="font-semibold">Tarikh sasaran aktiviti adalah pilihan.</span> Pemantauan boleh dimulakan dengan Tarikh Mula dan Tarikh Tamat Projek sahaja; tarikh sasaran diisi kemudian melalui Pinda Jadual. Sehingga semua tarikh sasaran ditetapkan, kemajuan dirancang dan lampu jadual tidak dikira.</p>
+                    <p class="text-[11px] text-slate-500">Tarikh sasaran aktiviti <span class="font-semibold">pra-SST</span> (Penyediaan Dokumen, Proses Perolehan, SST) boleh sebelum Tarikh Mula Projek. Aktiviti lain mesti dalam Tempoh Projek.</p>
                 @endif
             </section>
 
@@ -143,7 +146,7 @@
                                     <th scope="col" class="p-3">Aktiviti</th>
                                     <th scope="col" class="p-3 text-right">Pemberat (%)</th>
                                     <th scope="col" class="p-3">Dokumen Wajib</th>
-                                    <th scope="col" class="p-3 w-48">Tarikh Sasaran</th>
+                                    <th scope="col" class="p-3 w-48">Tarikh Sasaran <span class="font-normal text-slate-500">(pilihan)</span></th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
@@ -164,6 +167,7 @@
                                         <td class="p-3 tabular-nums text-slate-500">{{ $activity->sequence }}</td>
                                         <td class="p-3 font-semibold text-slate-800">
                                             {{ $activity->name }}
+                                            @if ($activity->kind?->isPreSst())<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600">Pra-SST</span>@endif
                                             @if ($isCompleted)<span class="ml-1 text-[11px] font-bold text-emerald-700">(telah ditanda siap)</span>@endif
                                         </td>
                                         <td class="p-3 text-right tabular-nums">{{ number_format((float) $activity->weight, 2) }}</td>
@@ -175,7 +179,8 @@
                                                 <span class="tabular-nums">{{ $existingDates[$key] ? \Illuminate\Support\Carbon::parse($existingDates[$key])->format('d/m/Y') : '-' }}</span>
                                             @else
                                                 <input type="date" wire:model="phases.{{ $index }}.activities.{{ $activity->id }}.target_date"
-                                                    min="{{ $plannedStartDate }}" max="{{ $plannedEndDate }}" aria-label="Tarikh sasaran {{ $activity->name }}" class="{{ $inputClass }}">
+                                                    @unless ($activity->kind?->isPreSst()) min="{{ $plannedStartDate }}" max="{{ $plannedEndDate }}" @endunless
+                                                    aria-label="Tarikh sasaran {{ $activity->name }}" class="{{ $inputClass }}">
                                             @endif
                                             @error("phases.{$index}.activities.{$activity->id}") <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
                                         </td>

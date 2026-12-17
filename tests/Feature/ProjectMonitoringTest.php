@@ -253,9 +253,10 @@ class ProjectMonitoringTest extends TestCase
         $application = $this->approvedApplication();
         $ids = $this->templateIds('D');
 
-        $missing = $this->singlePhaseInput($application);
-        $missing['phases'][0]['activities'][$ids[2]] = '';
-        $this->assertValidationError(fn () => $this->service()->start($application, $this->primary, $missing), "phases.0.activities.{$ids[2]}");
+        // Tarikh sasaran pilihan (17/12/2026); nilai yang diisi tetapi tidak sah tetap ditolak.
+        $garbage = $this->singlePhaseInput($application);
+        $garbage['phases'][0]['activities'][$ids[3]] = 'bukan-tarikh';
+        $this->assertValidationError(fn () => $this->service()->start($application, $this->primary, $garbage), "phases.0.activities.{$ids[3]}");
 
         $outside = $this->singlePhaseInput($application);
         $outside['phases'][0]['activities'][$ids[9]] = '2028-01-15';
@@ -270,6 +271,49 @@ class ProjectMonitoringTest extends TestCase
         $this->assertValidationError(fn () => $this->service()->start($application, $this->primary, $reversed), 'planned_end_date');
 
         $this->assertSame(0, Project::count());
+    }
+
+    public function test_monitoring_starts_with_project_dates_only_and_targets_are_filled_later(): void
+    {
+        $application = $this->approvedApplication();
+        $ids = $this->templateIds('D');
+
+        // Keputusan pemilik 17/12/2026: Tarikh Mula / Tamat Projek sahaja; tarikh sasaran aktiviti pilihan.
+        $project = $this->service()->start($application, $this->primary, [
+            'is_phased' => false, 'planned_start_date' => self::START, 'planned_end_date' => self::END, 'phases' => [['activities' => []]],
+        ]);
+
+        $project->refresh();
+        $this->assertCount(10, $project->activities);
+        $this->assertTrue($project->activities->every(fn ($activity) => $activity->target_date === null));
+        $this->assertNull($project->planned_progress_percent, 'Tiada data rancangan sehingga semua tarikh sasaran ditetapkan');
+
+        Livewire::actingAs($this->primary)->test(ShowProject::class, ['uuid' => $project->uuid])
+            ->assertSee('10 aktiviti belum mempunyai tarikh sasaran');
+
+        // Penetapan kali pertama melalui Pinda Jadual: tanpa justifikasi, tidak direkod sebagai pindaan.
+        $first = $project->activities->firstWhere('sequence', 1);
+        $this->service()->amendSchedule($project, $this->primary, [
+            'planned_start_date' => self::START, 'planned_end_date' => self::END, 'activities' => [$first->uuid => '2027-01-20'],
+        ], null);
+        $this->assertSame('2027-01-20', $first->fresh()->target_date->toDateString());
+        $this->assertSame(0, ProjectScheduleChange::count());
+
+        // Mengubah tarikh yang telah ditetapkan ialah pindaan: justifikasi wajib dan direkodkan.
+        $this->assertValidationError(fn () => $this->service()->amendSchedule($project->fresh(), $this->primary, [
+            'planned_start_date' => self::START, 'planned_end_date' => self::END, 'activities' => [$first->uuid => '2027-02-20'],
+        ], ''), 'justification');
+
+        // Tarikh yang telah ditetapkan tidak boleh dikosongkan.
+        $this->assertValidationError(fn () => $this->service()->amendSchedule($project->fresh(), $this->primary, [
+            'planned_start_date' => self::START, 'planned_end_date' => self::END, 'activities' => [$first->uuid => ''],
+        ], 'Cubaan kosongkan.'), "activities.{$first->uuid}");
+
+        // Lengkapkan semua tarikh sasaran: kemajuan dirancang dikira.
+        $targets = $project->activities()->get()->mapWithKeys(fn ($activity) => [$activity->uuid => sprintf('2027-%02d-15', $activity->sequence)])->all();
+        $this->service()->amendSchedule($project->fresh(), $this->primary, ['planned_start_date' => self::START, 'planned_end_date' => self::END, 'activities' => $targets], 'Tarikh aktiviti 1 dipinda.');
+        $this->assertNotNull($project->fresh()->planned_progress_percent);
+        $this->assertSame(1, ProjectScheduleChange::count(), 'Hanya pindaan tarikh aktiviti 1 direkodkan');
     }
 
     // --- STRUKTUR & KUNCI (L.3) ---
@@ -549,9 +593,11 @@ class ProjectMonitoringTest extends TestCase
             ->set('plannedStartDate', self::START)
             ->set('plannedEndDate', self::END)
             ->call('save')
-            // Fasa 1 bermula dengan semua aktiviti dipilih (tarikh belum diisi); Fasa 2 kosong.
-            ->assertHasErrors(["phases.0.activities.{$ids[0]}", 'phases.1.activities'])
+            // Fasa 1 bermula dengan semua aktiviti dipilih (tarikh sasaran pilihan); Fasa 2 kosong.
+            ->assertHasErrors(['phases.1.activities'])
+            ->assertHasNoErrors("phases.0.activities.{$ids[0]}")
             ->set("phases.1.activities.{$ids[5]}.selected", true)
+            ->set("phases.1.activities.{$ids[5]}.target_date", '2028-05-01')   // di luar tempoh projek
             ->call('save')
             ->assertHasNoErrors('phases.1.activities')
             ->assertHasErrors("phases.1.activities.{$ids[5]}");

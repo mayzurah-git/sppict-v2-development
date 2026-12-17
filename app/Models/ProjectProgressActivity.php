@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ActivityKind;
 use App\Enums\ProjectActivityStatus;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -23,18 +24,22 @@ class ProjectProgressActivity extends Model implements Auditable
         'progress_template_activity_id',
         'sequence',
         'name',
+        'kind',      // KP1: snapshot jenis aktiviti templat (App\Enums\ActivityKind)
         'weight',
         'requires_document',
         'document_label',
         'target_date',
         'is_completed',
         'actual_completion_date',
+        'details',   // KP1 (K11): maklumat tambahan pilihan, contoh tarikh iklan / duti setem / tempat latihan
         'completion_date_estimated',   // BP2 (BP-7): tarikh siap v1 ialah anggaran (tarikh rekod dicipta)
         'completed_by',
         'completed_at',
     ];
 
     protected $casts = [
+        'kind' => ActivityKind::class,
+        'details' => 'array',
         'sequence' => 'integer',
         'weight' => 'decimal:2',
         'requires_document' => 'boolean',
@@ -75,6 +80,35 @@ class ProjectProgressActivity extends Model implements Auditable
     public function updates()
     {
         return $this->hasMany(ProjectProgressUpdate::class)->latest('id');
+    }
+
+    /** KP1 (K2): aktiviti pra-SST (Penyediaan Dokumen, Proses Perolehan, SST) tidak tertakluk kepada had Tempoh Projek. */
+    public function isPreSst(): bool
+    {
+        return $this->kind?->isPreSst() ?? false;
+    }
+
+    public function isSst(): bool
+    {
+        return $this->kind === ActivityKind::Sst;
+    }
+
+    /**
+     * KP1 (K11): maklumat tambahan untuk paparan, [label => nilai diformat].
+     *
+     * @return array<string, string>
+     */
+    public function detailLines(): array
+    {
+        $lines = [];
+        foreach ($this->kind?->detailFields() ?? [] as $key => [$label, $type]) {
+            $value = $this->details[$key] ?? null;
+            if (filled($value)) {
+                $lines[$label] = $type === 'date' ? \Carbon\Carbon::parse($value)->format('d/m/Y') : (string) $value;
+            }
+        }
+
+        return $lines;
     }
 
     /**

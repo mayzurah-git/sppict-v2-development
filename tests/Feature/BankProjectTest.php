@@ -426,19 +426,29 @@ class BankProjectTest extends TestCase
         $this->assertNotNull($project->planned_progress_percent);
     }
 
-    public function test_v2_activity_target_still_required_within_period_for_incomplete_v1_activities(): void
+    public function test_incomplete_v1_activities_may_stay_without_target_until_schedule_is_completed(): void
     {
         $application = $this->legacyApplication(['procurement_type_id' => $this->masterId(ProcurementType::class, 'pembangunan_aplikasi')], Decision::Approved);
         $project = $this->legacyProject($application, ProjectStatus::InProgress, completedSequences: [1]);
         $this->appointOfficer($application);
 
-        $this->expectException(ValidationException::class);
-
+        // Tarikh sasaran pilihan (17/12/2026): tempoh projek disimpan, aktiviti belum siap boleh kekal kosong.
         app(ProjectMonitoringService::class)->amendSchedule($project->fresh(), $this->officer, [
             'planned_start_date' => '2026-01-01',
             'planned_end_date' => '2027-12-31',
             'activities' => [],
-        ], 'Lengkapkan jadual.');
+        ], null);
+
+        $project->refresh();
+        $this->assertSame('2026-01-01', $project->planned_start_date->toDateString());
+        $this->assertNull($project->planned_progress_percent, 'Tiada data rancangan sehingga semua tarikh sasaran ditetapkan');
+
+        // Tarikh yang diisi tetap mesti dalam tempoh projek (aktiviti bukan pra-SST).
+        $this->expectException(ValidationException::class);
+        $kickoff = $project->activities()->where('sequence', 4)->sole();
+        app(ProjectMonitoringService::class)->amendSchedule($project, $this->officer, [
+            'planned_start_date' => '2026-01-01', 'planned_end_date' => '2027-12-31', 'activities' => [$kickoff->uuid => '2028-03-01'],
+        ], null);
     }
 
     // --- PAPAN PEMUKA: PENAPIS SUMBER ---

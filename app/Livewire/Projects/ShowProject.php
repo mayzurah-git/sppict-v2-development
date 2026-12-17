@@ -49,6 +49,18 @@ class ShowProject extends Component
 
     public $upload = null;
 
+    /** KP1 (K11): medan tambahan pilihan aktiviti (tarikh iklan, tarikh duti setem, tempat latihan). */
+    public array $activityDetails = [];
+
+    /** KP1 (K4, K5): maklumat kontrak semasa Tanda Siap SST. */
+    public array $contract = [
+        'contract_start_date' => '',
+        'contract_end_date' => '',
+        'contractor_name' => '',
+        'contract_value' => '',
+        'contract_reference' => '',
+    ];
+
     // SP3: Cipta laporan bulanan ("tahun-bulan")
     public string $reportPeriod = '';
 
@@ -113,6 +125,7 @@ class ShowProject extends Component
             'phases.activities',
             'starter:id,name',
             'jpictRecorder:id,name',
+            'contractRecorder:id,name',
         ])->where('uuid', $this->uuid)->firstOrFail();
     }
 
@@ -187,7 +200,48 @@ class ShowProject extends Component
         $this->completionDate = '';
         $this->activityRemarks = '';
         $this->upload = null;
+
+        // KP1: nilai awal — maklumat tambahan sedia ada, dan maklumat kontrak terdahulu (contoh selepas batal tanda SST).
+        $activity = $this->selectedActivity;
+        $this->activityDetails = collect($activity?->kind?->detailFields() ?? [])
+            ->mapWithKeys(fn ($field, $key) => [$key => (string) ($activity->details[$key] ?? '')])->all();
+        $project = $this->project;
+        $this->contract = [
+            'contract_start_date' => $project->start_date?->toDateString() ?? '',
+            'contract_end_date' => $project->end_date?->toDateString() ?? '',
+            'contractor_name' => (string) $project->contractor_name,
+            'contract_value' => $project->actual_cost !== null ? (string) $project->actual_cost : '',
+            'contract_reference' => (string) $project->contract_reference,
+        ];
+
         $this->showActivityModal = true;
+    }
+
+    /** KP1: borang maklumat kontrak dipaparkan semasa Tanda Siap SST pertama projek (K5, K8). */
+    #[Computed]
+    public function requiresContract(): bool
+    {
+        $activity = $this->selectedActivity;
+
+        return $activity !== null && $activity->isSst() && ! $activity->is_completed && ! $this->project->hasSst();
+    }
+
+    /**
+     * KP1 (K2): aktiviti selepas SST yang tarikh sasarannya di luar Tempoh Projek (contoh selepas SST ditetapkan
+     * atau lanjutan masa). Pegawai perlu Pinda Jadual.
+     */
+    #[Computed]
+    public function targetsOutsidePeriod(): int
+    {
+        $project = $this->project;
+        if (! $project->hasSst() || $project->isReadOnly() || $project->planned_end_date === null) {
+            return 0;
+        }
+
+        return $project->phases->flatMap(fn ($phase) => $phase->activities)
+            ->filter(fn ($activity) => ! $activity->is_completed && ! $activity->isPreSst() && $activity->target_date !== null
+                && ($activity->target_date->lt($project->planned_start_date) || $activity->target_date->gt($project->planned_end_date)))
+            ->count();
     }
 
     public function uploadActivityDocument(ProjectProgressService $service): void
@@ -225,10 +279,14 @@ class ShowProject extends Component
 
         $activity = $this->selectedActivity ?? abort(404);
 
-        if ($this->guard(fn () => $service->completeActivity($activity, Auth::user(), $this->completionDate, $this->activityRemarks))) {
+        $withContract = $this->requiresContract;
+
+        if ($this->guard(fn () => $service->completeActivity($activity, Auth::user(), $this->completionDate, $this->activityRemarks, $this->activityDetails, $withContract ? $this->contract : []))) {
             $this->showActivityModal = false;
             $this->refreshProject();
-            session()->flash('message', "Aktiviti \"{$activity->name}\" telah ditanda siap.");
+            session()->flash('message', $withContract
+                ? "Aktiviti \"{$activity->name}\" telah ditanda siap. Maklumat kontrak direkodkan dan Tempoh Projek kini bermula dari Tarikh SST."
+                : "Aktiviti \"{$activity->name}\" telah ditanda siap.");
         }
     }
 
@@ -347,6 +405,19 @@ class ShowProject extends Component
                 || $project->phases->flatMap(fn ($phase) => $phase->activities)->contains(fn ($activity) => $activity->target_date === null));
     }
 
+    /**
+     * Bilangan aktiviti tanpa tarikh sasaran (tarikh sasaran pilihan semasa Mulakan Pemantauan, 17/12/2026).
+     * Sehingga 0, kemajuan dirancang dan lampu tidak dikira.
+     */
+    #[Computed]
+    public function missingTargets(): int
+    {
+        $project = $this->project;
+
+        return $project->isReadOnly() ? 0 : $project->phases->flatMap(fn ($phase) => $phase->activities)
+            ->filter(fn ($activity) => $activity->target_date === null)->count();
+    }
+
     /** BP3 (BP0 §F.1): projek SPPICT v1 yang masih berjalan tanpa Pegawai Utama / Kedua berakaun v2. */
     #[Computed]
     public function awaitingV2Officer(): bool
@@ -379,7 +450,7 @@ class ShowProject extends Component
 
         $this->showScheduleModal = false;
         $this->refreshProject();
-        session()->flash('message', "Jadual projek berjaya dipinda ({$count} perubahan tarikh direkodkan).");
+        session()->flash('message', "Jadual projek berjaya dikemas kini ({$count} tarikh).");
     }
 
     // --- BUKA KUNCI STRUKTUR (URUS SETIA) ---
@@ -480,6 +551,7 @@ class ShowProject extends Component
     private function refreshProject(): void
     {
         unset($this->project, $this->progress, $this->closureHistory, $this->closureBlocker, $this->missingReportCount, $this->scheduleHistory, $this->unlockHistory, $this->activityAttachments,
-            $this->progressHistory, $this->reports, $this->availablePeriods, $this->selectedActivity);
+            $this->progressHistory, $this->reports, $this->availablePeriods, $this->selectedActivity,
+            $this->requiresContract, $this->targetsOutsidePeriod, $this->legacyScheduleIncomplete, $this->missingTargets);
     }
 }

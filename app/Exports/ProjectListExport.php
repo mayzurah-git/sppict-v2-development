@@ -27,6 +27,8 @@ class ProjectListExport implements FromArray, WithHeadings, ShouldAutoSize, With
             'No. Rujukan', 'Nama Projek', 'Kod Agensi', 'Jabatan/Agensi', 'Templat', 'Jenis Projek',
             'Tarikh Mula', 'Tarikh Tamat', 'Status Projek', 'Kemajuan Sebenar (%)', 'Kemajuan Dirancang (%)',
             'Varians', 'Status Jadual', 'Lampu', 'Menunggu JPICT', 'Jumlah Kos (RM)', 'Tarikh Penilaian',
+            // KP1: maklumat kontrak
+            'Tarikh SST', 'Tarikh Mula Kontrak', 'Tarikh Tamat Kontrak', 'Nama Syarikat', 'Nilai Kontrak (RM)',
         ];
     }
 
@@ -53,6 +55,11 @@ class ProjectListExport implements FromArray, WithHeadings, ShouldAutoSize, With
                 $project->isAwaitingJpict() ? 'Ya' : 'Tidak',
                 $project->totalCost() ?? '',
                 $project->progress_evaluated_at?->format('d/m/Y') ?? '',
+                $project->sst_date?->format('d/m/Y') ?? '',
+                $project->start_date?->format('d/m/Y') ?? '',
+                $project->end_date?->format('d/m/Y') ?? '',
+                $project->contractor_name ?? '',
+                $project->actual_cost !== null ? (float) $project->actual_cost : '',
             ];
         })->all();
     }
