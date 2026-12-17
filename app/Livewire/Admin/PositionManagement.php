@@ -26,9 +26,36 @@ class PositionManagement extends Component
     public string $description = '';
     public bool $is_active = true;
 
+    // Reka bentuk 24/11/2026: tab status, penapis skim dan dialog padam dalam sistem.
+    public string $statusFilter = '';
+    public string $schemeFilter = '';
+    public ?string $deletingUuid = null;
+
     public function updatingSearch(): void
     {
         $this->resetPage();
+    }
+
+    public function updatingSchemeFilter(): void
+    {
+        $this->resetPage();
+    }
+
+    public function setStatusFilter(string $status): void
+    {
+        $this->statusFilter = in_array($status, ['active', 'inactive'], true) ? $status : '';
+        $this->resetPage();
+    }
+
+    public function confirmDelete(string $uuid): void
+    {
+        $this->ensureSuperadmin();
+        $this->deletingUuid = Position::where('uuid', $uuid)->value('uuid');
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->deletingUuid = null;
     }
 
     public function mount(): void
@@ -156,6 +183,7 @@ class PositionManagement extends Component
     public function delete(string $uuid): void
     {
         $this->ensureSuperadmin();
+        $this->deletingUuid = null;
 
         $position = Position::where('uuid', $uuid)->firstOrFail();
         if ($this->isLegacyPosition($position)) {
@@ -198,9 +226,9 @@ class PositionManagement extends Component
 
     public function render()
     {
-        $positions = Position::query()
-            ->with(['serviceScheme', 'grades' => fn ($query) => $query->orderByRaw('CAST(grades.code AS UNSIGNED)')])
-            ->withCount('users')
+        // Carian + skim dikongsi oleh senarai dan bilangan setiap tab status.
+        $base = fn () => Position::query()
+            ->when(ctype_digit($this->schemeFilter), fn ($query) => $query->where('service_scheme_id', (int) $this->schemeFilter))
             ->when($this->search, function ($query): void {
                 $query->where(function ($query): void {
                     $query->where('title', 'like', '%' . $this->search . '%')
@@ -213,7 +241,19 @@ class PositionManagement extends Component
                                 ->orWhere('name', 'like', '%' . $this->search . '%');
                         });
                 });
-            })
+            });
+
+        $statusCounts = $base()->toBase()->selectRaw('is_active, count(*) as total')->groupBy('is_active')->pluck('total', 'is_active');
+        $counts = [
+            '' => $statusCounts->sum(),
+            'active' => (int) ($statusCounts[1] ?? 0),
+            'inactive' => (int) ($statusCounts[0] ?? 0),
+        ];
+
+        $positions = $base()
+            ->with(['serviceScheme', 'grades' => fn ($query) => $query->orderByRaw('CAST(grades.code AS UNSIGNED)')])
+            ->withCount('users')
+            ->when($this->statusFilter !== '', fn ($query) => $query->where('is_active', $this->statusFilter === 'active'))
             ->orderBy('id')
             ->paginate(10);
 
@@ -246,6 +286,9 @@ class PositionManagement extends Component
 
         return view('livewire.admin.position-management', [
             'positions' => $positions,
+            'counts' => $counts,
+            'schemeOptions' => ServiceScheme::query()->orderBy('code')->get(['id', 'code', 'name']),
+            'deleting' => $this->deletingUuid ? Position::where('uuid', $this->deletingUuid)->first() : null,
             'serviceSchemes' => $serviceSchemes,
             'grades' => $grades,
         ]);

@@ -33,9 +33,30 @@ class AgencyCategoryManagement extends Component
     /** Kod dikunci kerana kategori sedang digunakan oleh agensi. */
     public bool $codeLocked = false;
 
+    // Reka bentuk 30/11/2026: tab status dan dialog padam dalam sistem.
+    public string $statusFilter = '';
+    public ?string $deletingUuid = null;
+
     public function updatingSearch(): void
     {
         $this->resetPage();
+    }
+
+    public function setStatusFilter(string $status): void
+    {
+        $this->statusFilter = in_array($status, ['active', 'inactive'], true) ? $status : '';
+        $this->resetPage();
+    }
+
+    public function confirmDelete(string $uuid): void
+    {
+        $this->ensureSuperadmin();
+        $this->deletingUuid = AgencyCategory::where('uuid', $uuid)->value('uuid');
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->deletingUuid = null;
     }
 
     public function mount(): void
@@ -145,6 +166,7 @@ class AgencyCategoryManagement extends Component
     public function delete(string $uuid): void
     {
         $this->ensureSuperadmin();
+        $this->deletingUuid = null;
 
         $category = AgencyCategory::where('uuid', $uuid)->firstOrFail();
 
@@ -166,26 +188,53 @@ class AgencyCategoryManagement extends Component
 
     public function render()
     {
-        $categories = AgencyCategory::query()
+        $base = fn () => AgencyCategory::query()
             ->when($this->search, function ($query): void {
                 $query->where(function ($query): void {
                     $query->where('code', 'like', '%' . $this->search . '%')
                         ->orWhere('name', 'like', '%' . $this->search . '%');
                 });
-            })
+            });
+
+        $statusCounts = $base()->toBase()->selectRaw('is_active, count(*) as total')->groupBy('is_active')->pluck('total', 'is_active');
+
+        $categories = $base()
+            ->when($this->statusFilter !== '', fn ($query) => $query->where('is_active', $this->statusFilter === 'active'))
             ->ordered()
             ->paginate(15);
 
-        // Bilangan agensi (tidak termasuk agensi dipadam) bagi setiap kod pada halaman semasa.
-        $agencyCounts = Agency::query()
-            ->whereIn('category', $categories->pluck('code'))
-            ->selectRaw('category, COUNT(*) as total')
+        $codes = $categories->pluck('code');
+
+        // Agensi (tidak termasuk dipadam) bagi setiap kod pada halaman semasa: bilangan dan contoh kod.
+        $agencyCodes = Agency::query()
+            ->whereIn('category', $codes)
+            ->orderBy('code')
+            ->get(['category', 'code'])
             ->groupBy('category')
-            ->pluck('total', 'category');
+            ->map(fn ($agencies) => $agencies->pluck('code'));
+
+        // (a)/(b) Kod dikunci dan padam dihalang jika digunakan, termasuk agensi soft-deleted (selaras isInUse()).
+        $inUse = Agency::withTrashed()->whereIn('category', $codes)->distinct()->pluck('category')->flip();
+
+        $editing = $this->showModal && $this->categoryUuid
+            ? AgencyCategory::where('uuid', $this->categoryUuid)->first()
+            : null;
 
         return view('livewire.admin.agency-category-management', [
             'categories' => $categories,
-            'agencyCounts' => $agencyCounts,
+            'agencyCodes' => $agencyCodes,
+            'inUse' => $inUse,
+            'counts' => [
+                '' => $statusCounts->sum(),
+                'active' => (int) ($statusCounts[1] ?? 0),
+                'inactive' => (int) ($statusCounts[0] ?? 0),
+            ],
+            // Amaran dalam modal: kategori aktif hendak dinyahaktifkan (null = tiada amaran).
+            'affectedAgencies' => $editing && $editing->is_active && ! $this->is_active
+                ? $editing->agencies()->count()
+                : null,
+            'editingAgencyCount' => $editing && $this->codeLocked ? Agency::withTrashed()->where('category', $editing->code)->count() : 0,
+            'deleting' => $this->deletingUuid ? AgencyCategory::where('uuid', $this->deletingUuid)->first() : null,
         ]);
     }
 }

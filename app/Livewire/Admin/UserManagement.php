@@ -58,6 +58,7 @@ class UserManagement extends Component
 
     public string $search = '';
     public string $roleFilter = '';
+    public string $statusFilter = '';
     public bool $showModal = false;
 
     #[Locked]
@@ -77,6 +78,24 @@ class UserManagement extends Component
 
     public function updatingRoleFilter(): void
     {
+        $this->resetPage();
+    }
+
+    public function updatingStatusFilter(): void
+    {
+        $this->resetPage();
+    }
+
+    /** Tab status & cip peranan (reka bentuk 24/11/2026); nilai tidak sah dikosongkan. */
+    public function setStatusFilter(string $status): void
+    {
+        $this->statusFilter = UserStatus::tryFrom($status) ? $status : '';
+        $this->resetPage();
+    }
+
+    public function setRoleFilter(string $role): void
+    {
+        $this->roleFilter = array_key_exists($role, self::ROLE_LABELS) ? $role : '';
         $this->resetPage();
     }
 
@@ -291,8 +310,8 @@ class UserManagement extends Component
 
     public function render()
     {
-        $users = User::query()
-            ->with(['agency:id,name', 'positionRelation:id,title', 'grade:id,code', 'roles:id,name', 'statusChanger:id,name'])
+        // Carian + peranan dikongsi oleh senarai dan bilangan setiap tab status.
+        $base = fn () => User::query()
             ->when($this->search !== '', function ($query): void {
                 // Dikumpulkan dalam closure supaya `orWhere` tidak memintas penapis peranan.
                 $query->where(function ($query): void {
@@ -304,7 +323,13 @@ class UserManagement extends Component
             })
             ->when(array_key_exists($this->roleFilter, self::ROLE_LABELS), function ($query): void {
                 $query->whereHas('roles', fn ($roleQuery) => $roleQuery->where('name', $this->roleFilter));
-            })
+            });
+
+        $statusCounts = $base()->toBase()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
+
+        $users = $base()
+            ->with(['agency:id,name', 'positionRelation:id,title', 'grade:id,code', 'roles:id,name', 'statusChanger:id,name'])
+            ->when(UserStatus::tryFrom($this->statusFilter), fn ($query, UserStatus $status) => $query->where('status', $status->value))
             ->latest()
             ->paginate(10);
 
@@ -316,6 +341,7 @@ class UserManagement extends Component
 
         return view('livewire.admin.user-management', $this->profileOptions() + $this->deactivationOptions() + [
             'users' => $users,
+            'statusCounts' => $statusCounts,
             'roleOptions' => $roleOptions,
             'roleLabels' => self::ROLE_LABELS,
         ])->layout('layouts.app');
