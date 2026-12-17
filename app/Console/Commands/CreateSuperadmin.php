@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
+use Symfony\Component\Console\Formatter\OutputFormatter;
 
 /**
  * Provisioning terkawal akaun Superadmin awal (UM7A), menggantikan akaun Superadmin dalam seeder.
@@ -90,7 +91,9 @@ class CreateSuperadmin extends Command
         });
 
         $this->info("Akaun Superadmin {$user->email} berjaya dicipta ({$agency->code}).");
-        $this->warn("Kata laluan sementara (dipaparkan SEKALI sahaja, tidak disimpan): {$temporaryPassword}");
+        // Escape: aksara seperti "<", ">" dan "\" dalam kata laluan rawak akan ditafsir sebagai kod gaya konsol
+        // dan dipaparkan berbeza daripada kata laluan sebenar.
+        $this->warn('Kata laluan sementara (dipaparkan SEKALI sahaja, tidak disimpan): ' . OutputFormatter::escape($temporaryPassword));
         $this->line('Pengguna wajib menukar kata laluan semasa log masuk pertama.');
 
         return self::SUCCESS;
