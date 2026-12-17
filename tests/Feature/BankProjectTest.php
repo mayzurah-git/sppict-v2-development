@@ -117,6 +117,44 @@ class BankProjectTest extends TestCase
         $this->actingAs($this->superadmin)->get(route('bank-projects.export'))->assertForbidden();
     }
 
+    public function test_bank_projek_design_tabs_tiles_and_filter_chips(): void
+    {
+        $approved = $this->legacyApplication(['title' => 'Projek Lulus Belum Dipantau', 'legacy_year' => 2024, 'total_cost' => 1200000], Decision::Approved);
+        $running = $this->legacyApplication(['title' => 'Projek Lulus Berjalan', 'legacy_year' => 2024, 'total_cost' => 300000,
+            'procurement_type_id' => $this->masterId(ProcurementType::class, 'pembangunan_aplikasi')], Decision::Approved);
+        $this->legacyProject($running, ProjectStatus::InProgress);
+        $notApproved = $this->legacyApplication(['title' => 'Projek Tidak Lulus', 'legacy_year' => 2023, 'total_cost' => 100000], Decision::NotApproved);
+
+        Livewire::actingAs($this->urusSetia)->test(BankProjectList::class)
+            ->assertViewHas('decisionCounts', fn ($counts) => $counts[''] === 3 && $counts['approved'] === 2 && $counts['not_approved'] === 1 && $counts['cancelled'] === 0)
+            ->assertViewHas('summary', ['total' => 3, 'cost' => 1600000.0, 'in_progress' => 1, 'not_monitored' => 1])
+            ->assertSee('RM 1.6 j')
+            ->assertSee('Permohonan dipindahkan, semua tahun')
+            ->call('setDecision', 'not_approved')
+            ->assertSet('decision', 'not_approved')
+            ->assertSee($notApproved->title)->assertDontSee($approved->title)
+            ->call('setDecision', 'bukan')
+            ->assertSet('decision', '')
+            ->call('toggleProject', 'NOT_MONITORED')
+            ->assertSet('project', 'NOT_MONITORED')
+            ->assertSee($approved->title)->assertDontSee($running->title)
+            ->assertSee('Status projek: Belum Dimulakan Pemantauan')
+            ->assertSee('Mengikut penapis semasa')
+            ->call('toggleProject', 'NOT_MONITORED')
+            ->assertSet('project', '')
+            ->call('toggleProject', 'HISTORICAL')
+            ->assertSet('project', '')
+            ->set('year', '2023')
+            ->assertSee('Tahun: 2023')
+            ->assertViewHas('decisionCounts', fn ($counts) => $counts[''] === 1 && $counts['approved'] === 0);
+
+        // Warna ikut peranan; Pengguna Biasa tanpa penapis agensi.
+        $this->actingAs($this->urusSetia)->get(route('bank-projects.index'))->assertOk()->assertSee('border-green-800', false);
+        $this->actingAs($this->pengurusan)->get(route('bank-projects.index'))->assertOk()->assertSee('border-slate-800', false);
+        $this->actingAs($this->colleague)->get(route('bank-projects.index'))->assertOk()->assertSee('border-sky-700', false)
+            ->assertSee('Jabatan/Agensi anda sahaja')->assertDontSee('Semua Jabatan/Agensi');
+    }
+
     public function test_bank_projek_filters(): void
     {
         $approved = $this->legacyApplication(['title' => 'Projek Lulus 2024', 'legacy_year' => 2024, 'total_cost' => 120000], Decision::Approved);
@@ -274,16 +312,17 @@ class BankProjectTest extends TestCase
         $legacy = $this->legacyApplication(['title' => 'Rekod Lama Lulus'], Decision::Approved);
         $v2 = $this->v2Application('Projek Baharu Lulus', Decision::Approved);
 
+        // Reka bentuk 14/12/2026: satu kotak dengan suis SPPICT v2 / Rekod SPPICT v1 (v2 dahulu).
         Livewire::actingAs($this->urusSetia)->test(ProjectList::class)
             ->assertSeeInOrder([
-                'Lulus JTICT – Belum Dimulakan Pemantauan (1)', $v2->reference_number,
-                'Rekod SPPICT v1 – Belum Dimulakan Pemantauan (1)', $legacy->reference_number, 'Menunggu Pegawai v2',
-                'Senarai Projek',
+                'Lulus JTICT – belum dimulakan pemantauan', 'SPPICT v2 · 1', 'Rekod SPPICT v1 · 1',
+                $v2->reference_number, $legacy->reference_number, 'Menunggu Pegawai v2',
+                'Senarai projek',
             ]);
 
-        // Pengguna agensi lain: tiada rekod menunggu, kedua-dua bahagian tidak dipaparkan.
+        // Pengguna agensi lain: tiada rekod menunggu, kotak tidak dipaparkan.
         Livewire::actingAs($this->outsider)->test(ProjectList::class)
-            ->assertDontSee('Belum Dimulakan Pemantauan');
+            ->assertDontSee('belum dimulakan pemantauan');
     }
 
     public function test_v2_officer_chooses_procurement_type_when_starting_v1_monitoring(): void

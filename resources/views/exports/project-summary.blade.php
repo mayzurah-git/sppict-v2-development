@@ -32,6 +32,7 @@
     <div class="meta">
         Pada {{ $summary['date']->format('d/m/Y') }}
         @if ($summary['agency']) · {{ $summary['agency']->name }} ({{ $summary['agency']->code }}) @else · Semua Jabatan/Agensi @endif
+        · {{ !empty($summary['year']) ? 'Permohonan tahun ' . $summary['year'] : 'Semua tahun' }}
     </div>
 
     <table class="totals">

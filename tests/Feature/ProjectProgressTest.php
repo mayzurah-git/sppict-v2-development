@@ -418,7 +418,7 @@ class ProjectProgressTest extends TestCase
         // Skrin Maklumat Projek mengira secara langsung dan memaparkan nilai yang sama
         $this->actingAs($this->primary)->get(route('projects.show', $project->uuid))
             ->assertOk()->assertSee('5.00%')->assertSee('60.00%')->assertSee('-55.00')->assertSee('Lewat · Merah');
-        $this->actingAs($this->primary)->get(route('projects.index'))->assertSee('Lewat (-55.00)');
+        $this->actingAs($this->primary)->get(route('projects.index'))->assertSee('Lewat')->assertSee('-55.00 mata · Merah');
     }
 
     // --- SKRIN (LIVEWIRE) ---

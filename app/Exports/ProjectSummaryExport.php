@@ -47,6 +47,6 @@ class ProjectSummaryExport implements FromArray, WithHeadings, ShouldAutoSize, W
 
     public function title(): string
     {
-        return 'Ringkasan ' . $this->summary['date']->format('d-m-Y');
+        return 'Ringkasan ' . (!empty($this->summary['year']) ? $this->summary['year'] . ' ' : '') . $this->summary['date']->format('d-m-Y');
     }
 }

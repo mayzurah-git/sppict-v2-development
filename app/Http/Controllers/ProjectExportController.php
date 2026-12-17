@@ -26,7 +26,8 @@ class ProjectExportController extends Controller
     {
         Gate::authorize('viewAny', Project::class);
 
-        $projects = $query->list($request->user(), $request->only(['search', 'status', 'agency']))->get();
+        // Penapis lampu jadual (?jadual=GREEN|AMBER|RED) sama seperti skrin Pemantauan Projek.
+        $projects = $query->list($request->user(), $request->only(['search', 'status', 'agency']) + ['schedule' => $request->query('jadual')])->get();
 
         Log::info("Eksport Senarai Projek ({$projects->count()} projek) oleh ID Pengguna {$request->user()->id}");
 
@@ -37,24 +38,37 @@ class ProjectExportController extends Controller
     {
         Gate::authorize('viewStatistics', Project::class);
 
-        $summary = $summaries->build($this->agencyFilter($request));
+        $summary = $summaries->build($this->agencyFilter($request), $this->yearFilter($request));
 
-        Log::info("Eksport Ringkasan Status Kemajuan (PDF) oleh ID Pengguna {$request->user()->id}");
+        Log::info("Eksport Ringkasan Status Kemajuan (PDF" . ($summary['year'] ? ", tahun {$summary['year']}" : '') . ") oleh ID Pengguna {$request->user()->id}");
 
         return Pdf::loadView('exports.project-summary', ['summary' => $summary])
             ->setPaper('a4', 'landscape')
-            ->download('ringkasan-status-kemajuan-' . $summary['date']->format('Ymd') . '.pdf');
+            ->download($this->summaryFilename($summary, 'pdf'));
     }
 
     public function summaryExcel(Request $request, ProjectSummaryService $summaries): Response
     {
         Gate::authorize('viewStatistics', Project::class);
 
-        $summary = $summaries->build($this->agencyFilter($request));
+        $summary = $summaries->build($this->agencyFilter($request), $this->yearFilter($request));
 
-        Log::info("Eksport Ringkasan Status Kemajuan (Excel) oleh ID Pengguna {$request->user()->id}");
+        Log::info("Eksport Ringkasan Status Kemajuan (Excel" . ($summary['year'] ? ", tahun {$summary['year']}" : '') . ") oleh ID Pengguna {$request->user()->id}");
 
-        return Excel::download(new ProjectSummaryExport($summary), 'ringkasan-status-kemajuan-' . $summary['date']->format('Ymd') . '.xlsx');
+        return Excel::download(new ProjectSummaryExport($summary), $this->summaryFilename($summary, 'xlsx'));
+    }
+
+    /** Penapis tahun Papan Pemuka Pengurusan (diluluskan 14/12/2026); kosong = semua tahun. */
+    private function yearFilter(Request $request): ?int
+    {
+        $year = $request->query('year');
+
+        return is_string($year) && preg_match('/^\d{4}$/', $year) ? (int) $year : null;
+    }
+
+    private function summaryFilename(array $summary, string $extension): string
+    {
+        return 'ringkasan-status-kemajuan-' . ($summary['year'] ? $summary['year'] . '-' : '') . $summary['date']->format('Ymd') . '.' . $extension;
     }
 
     private function agencyFilter(Request $request): ?int

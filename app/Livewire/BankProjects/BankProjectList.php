@@ -61,6 +61,20 @@ class BankProjectList extends Component
         }
     }
 
+    /** Tab keputusan (reka bentuk diluluskan 14/12/2026). */
+    public function setDecision(string $decision): void
+    {
+        $this->decision = array_key_exists($decision, BankProjectQueryService::DECISIONS) ? $decision : '';
+        $this->resetPage();
+    }
+
+    /** Kad ringkasan: tapis status projek; klik semula mengosongkan. */
+    public function toggleProject(string $project): void
+    {
+        $this->project = in_array($project, [ProjectStatus::InProgress->value, BankProjectQueryService::NOT_MONITORED], true) && $this->project !== $project ? $project : '';
+        $this->resetPage();
+    }
+
     public function resetFilters(): void
     {
         $this->reset(BankProjectQueryService::FILTERS);
@@ -80,13 +94,33 @@ class BankProjectList extends Component
 
         $user = Auth::user();
         $allAgencies = $query->seesAllAgencies($user);
+        $filters = $this->filters();
+
+        // Kiraan tab keputusan: semua penapis lain kekal, keputusan ditukar.
+        $decisionCounts = ['' => $query->list($user, ['decision' => ''] + $filters)->count()];
+        foreach (array_keys(BankProjectQueryService::DECISIONS) as $code) {
+            $decisionCounts[$code] = $query->list($user, ['decision' => $code] + $filters)->count();
+        }
+
+        // Kad ringkasan mengikut penapis semasa; kad status projek menggantikan penapis status projek sahaja.
+        $summary = [
+            'total' => $query->list($user, $filters)->count(),
+            'cost' => (float) $query->list($user, $filters)->reorder()->sum('total_cost'),
+            'in_progress' => $query->list($user, ['project' => ProjectStatus::InProgress->value] + $filters)->count(),
+            'not_monitored' => $query->list($user, ['project' => BankProjectQueryService::NOT_MONITORED] + $filters)->count(),
+        ];
+
+        $agencies = $allAgencies ? Agency::orderBy('name')->get(['id', 'name']) : collect();
+        $procurementTypes = ProcurementType::orderBy('name')->get(['id', 'name']);
 
         return view('livewire.bank-projects.bank-project-list', [
-            'applications' => $query->list($user, $this->filters())->paginate(20),
+            'applications' => $query->list($user, $filters)->paginate(20),
+            'decisionCounts' => $decisionCounts,
+            'summary' => $summary,
             'allAgencies' => $allAgencies,
             'years' => $query->years($user),
-            'agencies' => $allAgencies ? Agency::orderBy('name')->get(['id', 'name']) : collect(),
-            'procurementTypes' => ProcurementType::orderBy('name')->get(['id', 'name']),
+            'agencies' => $agencies,
+            'procurementTypes' => $procurementTypes,
             'projectOptions' => [
                 ...collect(ProjectStatus::cases())
                     ->reject(fn (ProjectStatus $status) => in_array($status, [ProjectStatus::NotStarted], true))

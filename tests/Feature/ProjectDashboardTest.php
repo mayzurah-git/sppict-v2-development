@@ -211,6 +211,62 @@ class ProjectDashboardTest extends TestCase
         $this->actingAs($this->superadmin)->get(route('projects.export.list'))->assertForbidden();
     }
 
+    // --- PEMANTAUAN PROJEK: reka bentuk 14/12/2026 (tab status, kad lampu, penapis jadual) ---
+
+    public function test_project_list_status_tabs_and_schedule_tiles_filter_the_list(): void
+    {
+        $this->project($this->jkr, 'IN_PROGRESS', 40, 50, -10, 'Projek Kuning');
+        $this->project($this->jkr, 'IN_PROGRESS', 20, 60, -40, 'Projek Merah');
+        $this->project($this->jpn, 'IN_PROGRESS', 70, 60, 10, 'Projek Hijau');
+        $this->project($this->jpn, 'PENDING_CLOSURE', 100, 100, 0, 'Projek Tutup Hijau');
+        $this->project($this->jpn, 'COMPLETED', 100, 100, 0, 'Projek Selesai');
+        $this->project($this->jpn, 'CLOSED', 30, 80, -50, 'Projek Ditutup Lewat');
+        $this->project($this->jpn, 'IN_PROGRESS', 10, null, null, 'Projek Tiada Rancangan');
+
+        $titles = fn ($projects) => $projects->getCollection()->map(fn ($project) => $project->application->title)->sort()->values()->all();
+
+        Livewire::actingAs($this->urusSetia)->test(\App\Livewire\Projects\ProjectList::class)
+            ->assertViewHas('indicators', ['GREEN' => 2, 'AMBER' => 1, 'RED' => 1])
+            ->assertViewHas('statusTabs', fn ($tabs) => $tabs['']['count'] === 7 && $tabs['IN_PROGRESS']['count'] === 4 && $tabs['PENDING_CLOSURE']['label'] === 'Menunggu Penutupan')
+            ->assertSee('Projek aktif: lewat 20 mata atau lebih')
+            ->call('setSchedule', 'GREEN')
+            ->assertSet('schedule', 'GREEN')
+            ->assertViewHas('projects', fn ($projects) => $titles($projects) === ['Projek Hijau', 'Projek Tutup Hijau'])
+            ->assertSee('Jadual: Hijau')
+            ->call('setSchedule', 'RED')
+            ->assertViewHas('projects', fn ($projects) => $titles($projects) === ['Projek Merah'])
+            ->call('setSchedule', 'RED')
+            ->assertSet('schedule', '')
+            ->call('setSchedule', 'AMBER')
+            ->call('setStatus', 'COMPLETED')
+            ->assertSet('schedule', '')
+            ->assertViewHas('projects', fn ($projects) => $titles($projects) === ['Projek Selesai'])
+            ->call('setStatus', 'BUKAN')
+            ->assertSet('status', '')
+            ->call('setSchedule', 'UNGU')
+            ->assertSet('schedule', '');
+    }
+
+    public function test_project_list_export_follows_schedule_filter_and_page_uses_role_colours(): void
+    {
+        Excel::fake();
+        $this->project($this->jkr, 'IN_PROGRESS', 40, 50, -10, 'Projek Kuning');
+        $this->project($this->jkr, 'IN_PROGRESS', 20, 60, -40, 'Projek Merah');
+        $this->project($this->jkr, 'CLOSED', 30, 80, -50, 'Projek Ditutup Lewat');
+
+        $this->actingAs($this->urusSetia)->get(route('projects.export.list', ['jadual' => 'RED']))->assertOk();
+        Excel::assertDownloaded('senarai-projek-' . today()->format('Ymd') . '.xlsx', fn (ProjectListExport $export) => array_column($export->array(), 1) === ['Projek Merah']);
+
+        // Nilai jadual tidak sah diabaikan.
+        $this->actingAs($this->urusSetia)->get(route('projects.export.list', ['jadual' => ['RED']]))->assertOk();
+
+        $this->actingAs($this->urusSetia)->get(route('projects.index', ['jadual' => 'AMBER']))
+            ->assertOk()->assertSee('jadual=AMBER', false)->assertSee('border-green-800', false);
+        $this->actingAs($this->pengurusan)->get(route('projects.index'))->assertOk()->assertSee('border-slate-800', false);
+        $this->actingAs($this->pengguna)->get(route('projects.index'))->assertOk()->assertSee('border-sky-700', false)
+            ->assertSee('Projek Jabatan/Agensi anda yang telah Lulus JTICT.');
+    }
+
     public function test_progress_summary_export_for_urus_setia_and_pengurusan_only(): void
     {
         $this->project($this->jkr, 'IN_PROGRESS', 0, 0, 0, 'Projek Ringkasan');
@@ -230,6 +286,31 @@ class ProjectDashboardTest extends TestCase
 
             return count($rows) === 1 && $rows[0][0] === 'JKR' && $rows[0][3] === 'Projek Ringkasan';
         });
+    }
+
+    /** Eksport ringkasan ikut tahun yang dipilih di Papan Pemuka Pengurusan (diluluskan 14/12/2026). */
+    public function test_progress_summary_export_filters_by_selected_year(): void
+    {
+        $this->project($this->jkr, 'IN_PROGRESS', 0, 0, 0, 'Projek Tahun 2027');
+
+        Excel::fake();
+        $this->actingAs($this->pengurusan)->get(route('projects.summary.excel', ['year' => '2027']))->assertOk();
+        Excel::assertDownloaded('ringkasan-status-kemajuan-2027-' . today()->format('Ymd') . '.xlsx', function (ProjectSummaryExport $export) {
+            $rows = $export->array();
+
+            return count($rows) === 1 && $rows[0][3] === 'Projek Tahun 2027' && str_starts_with($export->title(), 'Ringkasan 2027 ');
+        });
+
+        $this->actingAs($this->pengurusan)->get(route('projects.summary.excel', ['year' => '2026']))->assertOk();
+        Excel::assertDownloaded('ringkasan-status-kemajuan-2026-' . today()->format('Ymd') . '.xlsx', fn (ProjectSummaryExport $export) => $export->array() === []);
+
+        // Nilai tahun tidak sah diabaikan (semua tahun).
+        $this->actingAs($this->pengurusan)->get(route('projects.summary.excel', ['year' => 'bukan']))->assertOk();
+        Excel::assertDownloaded('ringkasan-status-kemajuan-' . today()->format('Ymd') . '.xlsx', fn (ProjectSummaryExport $export) => count($export->array()) === 1);
+
+        $this->actingAs($this->pengurusan)->get(route('projects.summary.pdf', ['year' => '2027']))
+            ->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename=ringkasan-status-kemajuan-2027-' . today()->format('Ymd') . '.pdf');
     }
 
     // --- PEMBANTU ---

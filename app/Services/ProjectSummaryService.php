@@ -22,6 +22,7 @@ class ProjectSummaryService
     public function __construct(
         private ProgressCalculator $calculator,
         private ProjectClosureService $closure,
+        private DashboardStatisticsService $statistics,
     ) {
     }
 
@@ -29,19 +30,25 @@ class ProjectSummaryService
      * @return array{
      *   date: \Carbon\CarbonInterface,
      *   agency: ?Agency,
+ *   year: ?int,
      *   groups: Collection<int, array{agency: string, name: string, rows: list<array<string, mixed>>}>,
      *   totals: array{active: int, late: int, completed: int, closed: int}
      * }
      */
-    public function build(?int $agencyId = null): array
+    public function build(?int $agencyId = null, ?int $year = null): array
     {
         $date = today();
 
         $projects = Project::query()
             ->where('status', '!=', ProjectStatus::Historical->value)
             ->when($agencyId, fn ($q) => $q->where('agency_id', $agencyId))
-            ->with(['application:id,uuid,reference_number,title,total_cost,estimated_cost', 'agency:id,code,name', 'progressTemplate:id,code,name', 'phases.activities'])
-            ->get();
+            // Medan tambahan untuk tahun permohonan (sama seperti penapis tahun Papan Pemuka Pengurusan).
+            ->with(['application:id,uuid,reference_number,title,total_cost,estimated_cost,source,legacy_year,created_at', 'agency:id,code,name', 'progressTemplate:id,code,name', 'phases.activities'])
+            ->get()
+            // Penapis tahun (diluluskan 14/12/2026): tahun permohonan dihantar / Tahun Mesyuarat JTICT (v1).
+            ->when($year !== null, fn (Collection $items) => $items->filter(
+                fn (Project $project) => $project->application && $this->statistics->submissionYear($project->application) === $year,
+            ));
 
         $active = $projects->filter(fn (Project $project) => in_array($project->status, DashboardStatisticsService::ACTIVE_STATUSES, true));
 
@@ -95,6 +102,7 @@ class ProjectSummaryService
         return [
             'date' => $date,
             'agency' => $agencyId ? Agency::withTrashed()->find($agencyId) : null,
+            'year' => $year,
             'groups' => $groups,
             'totals' => [
                 'active' => $active->count(),
