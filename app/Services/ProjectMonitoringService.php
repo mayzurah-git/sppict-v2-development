@@ -187,45 +187,7 @@ class ProjectMonitoringService
             }
             $this->validateProjectDates($start, $end);
 
-            $activities = $locked->activities()->get();
-            $targets = $input['activities'] ?? [];
-            $errors = [];
-            $newTargets = [];
-
-            foreach ($activities as $activity) {
-                $value = array_key_exists($activity->uuid, $targets) ? $targets[$activity->uuid] : $activity->target_date?->toDateString();
-                $date = $this->date($value);
-                $key = "activities.{$activity->uuid}";
-
-                // BP3 (BP0 §F.3): projek SPPICT v1 — aktiviti yang telah siap tanpa tarikh sasaran menggunakan
-                // tarikh siap v1 sebagai tarikh sasaran, dan tidak tertakluk kepada tempoh projek (contoh aktiviti
-                // perolehan sebelum tarikh SST).
-                if ($date === null && $locked->isLegacy() && $activity->is_completed && $activity->actual_completion_date) {
-                    $newTargets[$activity->id] = $activity->actual_completion_date->copy()->startOfDay();
-
-                    continue;
-                }
-
-                // Tarikh sasaran pilihan (17/12/2026): tarikh kosong boleh kekal kosong; tarikh yang telah ditetapkan
-                // tidak boleh dikosongkan semula.
-                if ($date === null) {
-                    if ($activity->target_date !== null) {
-                        $errors[$key] = "Tarikh sasaran bagi \"{$activity->name}\" telah ditetapkan dan tidak boleh dikosongkan.";
-                    } elseif (is_string($value) && trim($value) !== '') {
-                        $errors[$key] = "Tarikh sasaran bagi \"{$activity->name}\" tidak sah.";
-                    }
-                } elseif (! $activity->isPreSst() && ($date->lt($start) || $date->gt($end))) {
-                    // KP1 (K2): aktiviti pra-SST tidak tertakluk kepada Tempoh Projek.
-                    $errors[$key] = "Tarikh sasaran bagi \"{$activity->name}\" mesti dalam tempoh projek.";
-                }
-
-                $newTargets[$activity->id] = $date;
-            }
-
-            if ($errors !== []) {
-                throw ValidationException::withMessages($errors);
-            }
-
+            // KP2 (K12): tiada tarikh sasaran aktiviti; Pinda Jadual hanya meminda Tempoh Projek.
             $changes = [];
             foreach ([
                 [ScheduleField::PlannedStartDate, 'planned_start_date', $start],
@@ -233,12 +195,6 @@ class ProjectMonitoringService
             ] as [$field, $column, $date]) {
                 if (! $this->sameDate($locked->{$column}, $date)) {
                     $changes[] = [$field, null, $locked->{$column}, $date];
-                }
-            }
-
-            foreach ($activities as $activity) {
-                if (! $this->sameDate($activity->target_date, $newTargets[$activity->id])) {
-                    $changes[] = [ScheduleField::TargetDate, $activity, $activity->target_date, $newTargets[$activity->id]];
                 }
             }
 
@@ -388,10 +344,9 @@ class ProjectMonitoringService
 
         if (! $isPhased) {
             // Tidak Berfasa: satu fasa mengandungi semua aktiviti templat (L.2).
-            $dates = $phasesInput[0]['activities'] ?? [];
             $phasesInput = [[
                 'name' => null,
-                'activities' => $templateActivities->mapWithKeys(fn ($activity, $id) => [$id => $dates[$id] ?? null])->all(),
+                'activities' => $templateActivities->mapWithKeys(fn ($activity, $id) => [$id => true])->all(),
             ]];
         } elseif (count($phasesInput) < 2 || count($phasesInput) > Project::MAX_PHASES) {
             throw ValidationException::withMessages(['phases' => 'Projek Berfasa mesti mempunyai antara 2 hingga ' . Project::MAX_PHASES . ' fasa.']);
@@ -418,24 +373,9 @@ class ProjectMonitoringService
                     continue;
                 }
 
+                // KP2 (K12): tiada tarikh sasaran aktiviti. Aktiviti sedia ada mengekalkan nilai lamanya (tidak digunakan).
                 $current = $existing[$number . ':' . $source->id] ?? null;
-                // Aktiviti sedia ada mengekalkan tarikh sasarannya (pindaan melalui Pinda Jadual).
-                $date = $current ? $current->target_date : $this->date($value);
-                $key = "phases.{$index}.activities.{$source->id}";
-
-                // KP1 (K2): aktiviti pra-SST (Penyediaan Dokumen, Proses Perolehan, SST) berlaku sebelum Tempoh Projek.
-                $preSst = ($source->kind ?? ActivityKind::fromName($source->name))?->isPreSst() ?? false;
-
-                // Tarikh sasaran pilihan (keputusan pemilik 17/12/2026): pemantauan boleh dimulakan dengan Tarikh Mula /
-                // Tamat Projek sahaja. Tarikh kosong diisi kemudian melalui Pinda Jadual; sehingga semua tarikh sasaran
-                // ditetapkan, kemajuan dirancang tidak dikira ("Tiada data rancangan").
-                if ($date === null && $current === null && is_string($value) && trim($value) !== '') {
-                    $errors[$key] = "Tarikh sasaran \"{$source->name}\" (Fasa {$number}) tidak sah.";
-                } elseif ($date !== null && ! $preSst && ($date->lt($start) || $date->gt($end))) {
-                    $errors[$key] = "Tarikh sasaran \"{$source->name}\" (Fasa {$number}) mesti dalam tempoh projek.";
-                }
-
-                $activities[$source->id] = $date;
+                $activities[$source->id] = $current?->target_date;
             }
 
             if ($activities === [] && ! isset($errors["phases.{$index}.activities"])) {

@@ -1,7 +1,7 @@
 # KP2 – Tarikh Dilaksanakan dan Tempoh Kemas Kini Kemajuan
 ## SPPICT v2 · Penambahbaikan Modul Status Kemajuan Projek · 17/12/2026
 
-**Status:** keputusan K12 hingga K18 dipersetujui pemilik (17/12/2026). Pembinaan menunggu kelulusan pemilik.
+**Status:** keputusan K12 hingga K18 dipersetujui pemilik (17/12/2026). **Dibina 17/12/2026**; lihat `docs/reports/Laporan Pelaksanaan KP2 – Tarikh Dilaksanakan dan Tempoh Kemas Kini.md`.
 **Branch:** `feature/kemajuan-penambahbaikan` (selepas KP1 di-commit)
 **Sumber keperluan:** ujian pemilik bersama pengguna sistem semasa KP1.
 

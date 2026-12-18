@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\ProjectProgressActivity;
 use App\Models\ProjectProgressAttachment;
 use App\Services\ProgressCalculator;
+use App\Services\ProgressUpdateWindow;
 use App\Services\ProjectClosureService;
 use App\Services\ProjectMonitoringService;
 use App\Support\Progress\ProgressResult;
@@ -88,10 +89,14 @@ class ShowProject extends Component
 
     public string $plannedEndDate = '';
 
-    /** @var array<string, string> uuid aktiviti => tarikh sasaran */
-    public array $targetDates = [];
-
     public string $justification = '';
+
+    // KP2 (K18): pembukaan khas kemas kini kemajuan (Urus Setia)
+    public bool $showOpenUpdateModal = false;
+
+    public string $openUntil = '';
+
+    public string $openRemarks = '';
 
     // Buka Kunci Struktur
     public bool $showUnlockModal = false;
@@ -224,24 +229,6 @@ class ShowProject extends Component
         $activity = $this->selectedActivity;
 
         return $activity !== null && $activity->isSst() && ! $activity->is_completed && ! $this->project->hasSst();
-    }
-
-    /**
-     * KP1 (K2): aktiviti selepas SST yang tarikh sasarannya di luar Tempoh Projek (contoh selepas SST ditetapkan
-     * atau lanjutan masa). Pegawai perlu Pinda Jadual.
-     */
-    #[Computed]
-    public function targetsOutsidePeriod(): int
-    {
-        $project = $this->project;
-        if (! $project->hasSst() || $project->isReadOnly() || $project->planned_end_date === null) {
-            return 0;
-        }
-
-        return $project->phases->flatMap(fn ($phase) => $phase->activities)
-            ->filter(fn ($activity) => ! $activity->is_completed && ! $activity->isPreSst() && $activity->target_date !== null
-                && ($activity->target_date->lt($project->planned_start_date) || $activity->target_date->gt($project->planned_end_date)))
-            ->count();
     }
 
     public function uploadActivityDocument(ProjectProgressService $service): void
@@ -380,18 +367,13 @@ class ShowProject extends Component
         $this->resetErrorBag();
         $this->plannedStartDate = $this->project->planned_start_date?->toDateString() ?? '';
         $this->plannedEndDate = $this->project->planned_end_date?->toDateString() ?? '';
-        $this->targetDates = $this->project->phases
-            ->flatMap(fn ($phase) => $phase->activities)
-            ->mapWithKeys(fn ($activity) => [$activity->uuid => $activity->target_date?->toDateString() ?? ''])
-            ->all();
-        // BP3 (BP0 §F.3): jadual pertama bagi projek SPPICT v1 yang masih berjalan.
-        $this->justification = $this->legacyScheduleIncomplete ? 'Melengkapkan jadual projek SPPICT v1 dalam SPPICT v2.' : '';
+        $this->justification = '';
         $this->showScheduleModal = true;
     }
 
     /**
-     * BP3 (BP0 §F): projek SPPICT v1 yang masih berjalan dan jadualnya belum lengkap (tiada Tarikh Mula / Tamat
-     * atau aktiviti tanpa tarikh sasaran). Sehingga lengkap, kemajuan dirancang tidak dikira ("Tiada data rancangan").
+     * BP3 (BP0 §F) + KP2: projek SPPICT v1 yang masih berjalan tanpa Tempoh Projek. Sehingga ditetapkan, kemajuan
+     * dirancang tidak dikira ("Tiada data rancangan").
      */
     #[Computed]
     public function legacyScheduleIncomplete(): bool
@@ -400,22 +382,49 @@ class ShowProject extends Component
 
         return $project->isLegacy()
             && ! $project->isReadOnly()
-            && ($project->planned_start_date === null
-                || $project->planned_end_date === null
-                || $project->phases->flatMap(fn ($phase) => $phase->activities)->contains(fn ($activity) => $activity->target_date === null));
+            && ($project->planned_start_date === null || $project->planned_end_date === null);
     }
 
     /**
-     * Bilangan aktiviti tanpa tarikh sasaran (tarikh sasaran pilihan semasa Mulakan Pemantauan, 17/12/2026).
-     * Sehingga 0, kemajuan dirancang dan lampu tidak dikira.
+     * KP2 (K14, K18): keadaan tempoh kemas kini kemajuan bagi projek ini.
+     *
+     * @return array{open: bool, meeting: ?\App\Models\Meeting, special: ?\App\Models\ProjectUpdateOpening, next: ?\App\Models\Meeting}
      */
     #[Computed]
-    public function missingTargets(): int
+    public function updateWindow(): array
     {
-        $project = $this->project;
+        $window = app(ProgressUpdateWindow::class);
+        $meeting = $window->currentMeeting();
+        $special = $window->specialOpening($this->project);
 
-        return $project->isReadOnly() ? 0 : $project->phases->flatMap(fn ($phase) => $phase->activities)
-            ->filter(fn ($activity) => $activity->target_date === null)->count();
+        return [
+            'open' => $meeting !== null || $special !== null,
+            'meeting' => $meeting,
+            'special' => $special,
+            'next' => $meeting || $special ? null : $window->nextMeeting(),
+        ];
+    }
+
+    public function openUpdateModal(): void
+    {
+        $this->authorize('openProgressUpdate', $this->project);
+        $this->resetErrorBag();
+        $this->openUntil = today()->addDays(7)->toDateString();
+        $this->openRemarks = '';
+        $this->showOpenUpdateModal = true;
+    }
+
+    /** KP2 (K18): Urus Setia membuka kemas kini kemajuan secara khas bagi projek ini, dengan catatan. */
+    public function saveUpdateOpening(ProgressUpdateWindow $window): void
+    {
+        $this->authorize('openProgressUpdate', $this->project);
+        $this->resetErrorBag();
+
+        if ($this->guard(fn () => $window->openForProject($this->project, Auth::user(), $this->openUntil, $this->openRemarks))) {
+            $this->showOpenUpdateModal = false;
+            unset($this->updateWindow);
+            session()->flash('message', 'Kemas kini kemajuan dibuka secara khas bagi projek ini sehingga ' . \Carbon\Carbon::parse($this->openUntil)->format('d/m/Y') . '.');
+        }
     }
 
     /** BP3 (BP0 §F.1): projek SPPICT v1 yang masih berjalan tanpa Pegawai Utama / Kedua berakaun v2. */
@@ -439,7 +448,6 @@ class ShowProject extends Component
             $count = $service->amendSchedule($this->project, Auth::user(), [
                 'planned_start_date' => $this->plannedStartDate,
                 'planned_end_date' => $this->plannedEndDate,
-                'activities' => $this->targetDates,
             ], $this->justification);
         } catch (AuthorizationException $e) {
             $this->showScheduleModal = false;
@@ -516,7 +524,7 @@ class ShowProject extends Component
 
     public function closeModals(): void
     {
-        $this->showScheduleModal = $this->showUnlockModal = $this->showJpictModal = $this->showActivityModal = $this->showClosureModal = false;
+        $this->showScheduleModal = $this->showUnlockModal = $this->showJpictModal = $this->showActivityModal = $this->showClosureModal = $this->showOpenUpdateModal = false;
         $this->upload = null;
         $this->resetErrorBag();
     }
@@ -552,6 +560,6 @@ class ShowProject extends Component
     {
         unset($this->project, $this->progress, $this->closureHistory, $this->closureBlocker, $this->missingReportCount, $this->scheduleHistory, $this->unlockHistory, $this->activityAttachments,
             $this->progressHistory, $this->reports, $this->availablePeriods, $this->selectedActivity,
-            $this->requiresContract, $this->targetsOutsidePeriod, $this->legacyScheduleIncomplete, $this->missingTargets);
+            $this->requiresContract, $this->legacyScheduleIncomplete, $this->updateWindow);
     }
 }

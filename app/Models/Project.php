@@ -123,6 +123,12 @@ class Project extends Model implements Auditable
         return ($start ?? $this->planned_start_date)?->copy()->startOfMonth();
     }
 
+    /** KP2 (K18): sejarah pembukaan khas kemas kini kemajuan, terkini dahulu. */
+    public function updateOpenings()
+    {
+        return $this->hasMany(ProjectUpdateOpening::class)->latest('id');
+    }
+
     public function contractRecorder()
     {
         return $this->belongsTo(User::class, 'contract_recorded_by');

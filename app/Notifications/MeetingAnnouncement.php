@@ -47,7 +47,10 @@ class MeetingAnnouncement extends Notification implements ShouldQueue
             $mail->line('Tarikh Tutup Permohonan Projek: ' . $meeting->submission_closes_at->format('d/m/Y'));
         }
 
-        if ($meeting->progress_update_deadline) {
+        // KP2 (K14): tempoh kemas kini kemajuan projek
+        if ($meeting->progress_update_opens_at && $meeting->progress_update_deadline) {
+            $mail->line('Tempoh Kemaskini Kemajuan Projek: ' . $meeting->progress_update_opens_at->format('d/m/Y') . ' hingga ' . $meeting->progress_update_deadline->format('d/m/Y'));
+        } elseif ($meeting->progress_update_deadline) {
             $mail->line('Tarikh Status Kemaskini Kemajuan Projek: ' . $meeting->progress_update_deadline->format('d/m/Y'));
         }
 

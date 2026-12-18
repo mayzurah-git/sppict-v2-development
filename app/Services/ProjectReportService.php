@@ -173,9 +173,10 @@ class ProjectReportService
 
             $officerId = $project->application?->officers()->active()->where('user_id', $user->id)->value('id');
 
-            // SP4: peratus laporan daripada snapshot (pengiraan sama dengan skrin projek).
+            // SP4: peratus laporan daripada snapshot (pengiraan sama dengan skrin projek). KP2 (K13): dirancang ikut
+            // masa berlalu dalam Tempoh Projek pada tarikh penilaian.
             ksort($snapshotPhases);
-            $result = app(ProgressCalculator::class)->compute($snapshotPhases, $evaluationDate);
+            $result = app(ProgressCalculator::class)->compute($snapshotPhases, $evaluationDate, $project->planned_start_date, $project->planned_end_date);
 
             $locked->update($text + [
                 'actual_progress_percent' => $result->actual,

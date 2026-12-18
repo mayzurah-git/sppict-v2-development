@@ -105,13 +105,46 @@ class MeetingManagementTest extends TestCase
     {
         Livewire::actingAs($this->urusSetia)->test(MeetingForm::class)
             ->set('is_active', '')
+            ->set('progress_update_opens_at', '')   // lalai hari ini; dikosongkan untuk menguji medan wajib
             ->call('save')
             ->assertHasErrors([
                 'meeting_name_id', 'meeting_number_id', 'meeting_year_id', 'meeting_date', 'meeting_time',
-                'venue', 'is_active', 'submission_closes_at', 'progress_update_deadline', 'minutes', 'agenda',
+                'venue', 'is_active', 'submission_closes_at', 'progress_update_opens_at', 'progress_update_deadline', 'minutes', 'agenda',
             ]);
 
         $this->assertSame(0, Meeting::count());
+    }
+
+    public function test_progress_update_opens_at_defaults_to_creation_date(): void
+    {
+        // Mesyuarat baharu: lalai hari ini (tarikh diwujudkan); Urus Setia boleh mengubahnya.
+        Livewire::actingAs($this->urusSetia)->test(MeetingForm::class)
+            ->assertSet('progress_update_opens_at', today()->toDateString());
+
+        // Mesyuarat sedia ada tanpa Tarikh Buka: borang dipraisi dengan tarikh rekod diwujudkan.
+        $this->fillForm(Livewire::actingAs($this->urusSetia)->test(MeetingForm::class))->call('save')->assertHasNoErrors();
+        $meeting = Meeting::sole();
+        $meeting->forceFill(['progress_update_opens_at' => null, 'created_at' => today()->subDays(3)])->saveQuietly();
+
+        Livewire::actingAs($this->urusSetia)->test(MeetingForm::class, ['uuid' => $meeting->uuid])
+            ->assertSet('progress_update_opens_at', today()->subDays(3)->toDateString());
+    }
+
+    public function test_progress_update_window_dates_are_saved_and_validated(): void
+    {
+        // KP2 (K14): Tarikh Buka Kemaskini mesti tidak selepas Tarikh Status Kemaskini (tutup).
+        $this->fillForm(Livewire::actingAs($this->urusSetia)->test(MeetingForm::class))
+            ->set('progress_update_opens_at', today()->addDays(25)->toDateString())
+            ->call('save')
+            ->assertHasErrors(['progress_update_opens_at' => 'before_or_equal']);
+
+        $this->fillForm(Livewire::actingAs($this->urusSetia)->test(MeetingForm::class))
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $meeting = Meeting::sole();
+        $this->assertSame([today()->addDays(15)->toDateString(), today()->addDays(20)->toDateString()],
+            [$meeting->progress_update_opens_at->toDateString(), $meeting->progress_update_deadline->toDateString()]);
     }
 
     public function test_agenda_with_only_empty_markup_is_rejected(): void
@@ -781,6 +814,7 @@ class MeetingManagementTest extends TestCase
             ->set('venue', 'Bilik Mesyuarat Utama')
             ->set('is_active', '1')
             ->set('submission_closes_at', today()->addDays(14)->toDateString())
+            ->set('progress_update_opens_at', today()->addDays(15)->toDateString())   // KP2 (K14)
             ->set('progress_update_deadline', today()->addDays(20)->toDateString())
             ->set('minutes', UploadedFile::fake()->createWithContent('minit.pdf', "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF"))
             ->set('agenda', '<div>1. Pengesahan minit mesyuarat terdahulu</div>');
@@ -800,6 +834,7 @@ class MeetingManagementTest extends TestCase
             'is_active' => true,
             'submission_opens_at' => today()->subDays(3),
             'submission_closes_at' => today()->addDays(10),
+            'progress_update_opens_at' => today()->addDays(15),
             'progress_update_deadline' => today()->addDays(20),
             'agenda' => '<div>Agenda</div>',
             'minutes_file_path' => 'meetings/lama/minit.pdf',

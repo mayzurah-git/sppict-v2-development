@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
+use Tests\Concerns\OpensJtictMeeting;
 use Tests\Concerns\UsesApplicationMasterData;
 use Tests\TestCase;
 
@@ -39,13 +40,15 @@ use Tests\TestCase;
  */
 class ProjectSstContractTest extends TestCase
 {
-    use RefreshDatabase, UsesApplicationMasterData;
+    use OpensJtictMeeting, RefreshDatabase, UsesApplicationMasterData;
 
     private Agency $agency;
 
     private User $primary;
 
     private User $urusSetia;
+
+    private \App\Models\Meeting $window;
 
     protected function setUp(): void
     {
@@ -65,6 +68,9 @@ class ProjectSstContractTest extends TestCase
         $this->urusSetia->assignRole('pentadbir_urus_setia');
 
         $this->travelTo(Carbon::parse('2027-05-20 10:00'));
+
+        // KP2 (K14): tempoh kemas kini kemajuan dibuka melalui Mesyuarat JTICT (Tanda Siap memerlukan tempoh dibuka)
+        $this->window = $this->openJtictMeeting(['progress_update_opens_at' => today()->subDay(), 'progress_update_deadline' => today()->addYear()]);
     }
 
     // --- K2, K3: Mulakan Pemantauan ---
@@ -77,24 +83,15 @@ class ProjectSstContractTest extends TestCase
         $this->assertSame([null, 'PROCUREMENT', 'SST'], [null, ...ProgressTemplate::where('code', 'C')->sole()->activities->take(3)->skip(1)->pluck('kind')->map->value->all()]);
     }
 
-    public function test_pre_sst_targets_may_precede_the_project_period_but_others_may_not(): void
+    public function test_pre_sst_activities_are_marked_and_have_no_target_dates(): void
     {
         $project = $this->startProject();
 
-        $this->assertSame('2027-01-15', $this->activity($project, ActivityKind::TenderDocument)->target_date->toDateString());
+        // KP2 (K12): tiada tarikh sasaran aktiviti; penanda pra-SST kekal untuk paparan.
+        $this->assertNull($this->activity($project, ActivityKind::TenderDocument)->target_date);
         $this->assertTrue($this->activity($project, ActivityKind::Sst)->isPreSst());
+        $this->assertFalse($project->activities()->where('sequence', 4)->sole()->isPreSst());
         $this->assertFalse($project->hasSst());
-
-        // Aktiviti selepas SST sebelum Tarikh Mula Projek: ditolak
-        $application = $this->approvedApplication();
-        $dates = $this->dates();
-        $dates[$this->templateId(4)] = '2027-02-01';
-        try {
-            $this->monitoring()->start($application, $this->primary, ['is_phased' => false, 'planned_start_date' => '2027-03-01', 'planned_end_date' => '2027-12-31', 'phases' => [['activities' => $dates]]]);
-            $this->fail('Jangkaan ValidationException');
-        } catch (ValidationException $e) {
-            $this->assertStringContainsString('mesti dalam tempoh projek', implode(' ', $e->validator->errors()->all()));
-        }
     }
 
     // --- K4, K5, K1, K6: Tanda Siap SST ---
@@ -174,7 +171,7 @@ class ProjectSstContractTest extends TestCase
             ->assertSee('Anggaran, sehingga SST ditanda siap')
             ->call('openActivityModal', $sst->uuid)
             ->assertSet('requiresContract', true)
-            ->assertSee('Tarikh Sebenar Siap di atas ialah')
+            ->assertSee('Tarikh Dilaksanakan di atas ialah')
             ->set('completionDate', '2027-03-10');
 
         foreach ($this->contract() as $key => $value) {
@@ -194,7 +191,7 @@ class ProjectSstContractTest extends TestCase
         Livewire::actingAs($this->primary)->test(ShowProject::class, ['uuid' => $project->uuid])
             ->call('openActivityModal', $this->activity($project, ActivityKind::Procurement)->uuid)
             ->assertSet('requiresContract', false)
-            ->assertDontSee('Tarikh Sebenar Siap di atas ialah');
+            ->assertDontSee('Tarikh Dilaksanakan di atas ialah');
     }
 
     // --- K9: lanjutan masa; tarikh mula dikunci ---
@@ -216,19 +213,80 @@ class ProjectSstContractTest extends TestCase
         $this->assertSame('Lanjutan masa (EOT) 6 bulan.', ProjectScheduleChange::latest('id')->first()->justification);
     }
 
-    public function test_post_sst_targets_outside_period_are_flagged_and_must_be_fixed(): void
+    // --- KP2 (K14, K15, K18): tempoh kemas kini kemajuan ---
+
+    public function test_activity_updates_are_locked_outside_the_update_window(): void
     {
         $project = $this->startProject();
-        $sst = $this->activity($project, ActivityKind::Sst);
-        $this->upload($project, $sst);
-        // Kontrak berakhir sebelum beberapa tarikh sasaran anggaran (Ogos–Disember 2027)
-        $this->progress()->completeActivity($sst, $this->primary, '2027-03-10', null, [], ['contract_end_date' => '2027-07-31'] + $this->contract());
+        $procurement = $this->activity($project, ActivityKind::Procurement);
+        $this->upload($project, $procurement);   // muat naik dokumen dibenarkan bila-bila masa (K15)
+
+        // Tempoh mesyuarat ditutup
+        $this->window->update(['progress_update_opens_at' => today()->subDays(30), 'progress_update_deadline' => today()->subDay()]);
+        $next = $this->openJtictMeeting(['series' => 'Bil. 2/2027', 'progress_update_opens_at' => today()->addDays(10), 'progress_update_deadline' => today()->addDays(20)]);
+
+        try {
+            $this->progress()->completeActivity($procurement, $this->primary, '2027-05-01', null);
+            $this->fail('Jangkaan ValidationException');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('Tempoh kemas kini kemajuan projek ditutup', $e->errors()['activity'][0]);
+            $this->assertStringContainsString($next->progress_update_opens_at->format('d/m/Y'), $e->errors()['activity'][0]);
+        }
+        $this->assertFalse($procurement->fresh()->is_completed);
 
         Livewire::actingAs($this->primary)->test(ShowProject::class, ['uuid' => $project->uuid])
-            ->assertSee('mempunyai tarikh sasaran di luar Tempoh Projek');
+            ->assertSee('Tempoh kemas kini kemajuan ditutup.')
+            ->call('openActivityModal', $procurement->uuid)
+            ->assertSee('Dokumen sokongan boleh dimuat naik, tetapi Tanda Siap');
 
-        $this->expectException(ValidationException::class);
-        $this->monitoring()->amendSchedule($project->fresh(), $this->primary, ['planned_end_date' => '2027-07-31'], 'Semak jadual.');
+        // Tempoh dibuka semula: Tanda Siap dibenarkan
+        $this->travelTo(today()->addDays(10));
+        $this->progress()->completeActivity($procurement->fresh(), $this->primary, today()->toDateString(), null);
+        $this->assertTrue($procurement->fresh()->is_completed);
+
+        Livewire::actingAs($this->primary)->test(ShowProject::class, ['uuid' => $project->uuid])
+            ->assertSee('Tempoh kemas kini kemajuan dibuka');
+    }
+
+    public function test_urus_setia_opens_updates_for_one_project_with_remarks(): void
+    {
+        $project = $this->startProject();
+        $procurement = $this->activity($project, ActivityKind::Procurement);
+        $this->upload($project, $procurement);
+        $this->window->update(['progress_update_opens_at' => today()->subDays(30), 'progress_update_deadline' => today()->subDay()]);
+
+        $this->assertFalse($this->primary->can('openProgressUpdate', $project));
+        $this->assertTrue($this->urusSetia->can('openProgressUpdate', $project));
+
+        $window = app(\App\Services\ProgressUpdateWindow::class);
+        try {
+            $window->openForProject($project, $this->urusSetia, today()->addDays(90)->toDateString(), '');
+            $this->fail('Jangkaan ValidationException');
+        } catch (ValidationException $e) {
+            $this->assertEqualsCanonicalizing(['openUntil', 'openRemarks'], array_keys($e->errors()));
+        }
+
+        Livewire::actingAs($this->urusSetia)->test(ShowProject::class, ['uuid' => $project->uuid])
+            ->assertSee('Buka Kemas Kini Khas')
+            ->call('openUpdateModal')
+            ->set('openUntil', today()->addDays(7)->toDateString())
+            ->set('openRemarks', 'Pembetulan tarikh perolehan atas permintaan pegawai.')
+            ->call('saveUpdateOpening')
+            ->assertHasNoErrors()
+            ->assertSee('Kemas kini kemajuan dibuka secara khas');
+
+        $opening = \App\Models\ProjectUpdateOpening::sole();
+        $this->assertSame([$this->urusSetia->id, 'Pembetulan tarikh perolehan atas permintaan pegawai.'], [$opening->opened_by, $opening->remarks]);
+
+        // Pegawai boleh Tanda Siap semasa pembukaan khas; projek lain tidak terjejas
+        $this->progress()->completeActivity($procurement, $this->primary, '2027-05-01', null);
+        $this->assertTrue($procurement->fresh()->is_completed);
+        $this->assertFalse($window->isOpen($this->startProject()));
+
+        // Tamat tempoh pembukaan khas
+        $this->travelTo(today()->addDays(8));
+        $this->assertFalse($window->isOpen($project->fresh()));
+        $this->assertThrows(fn () => $opening->update(['remarks' => 'Ubah']), \LogicException::class);
     }
 
     // --- Batal tanda SST ---

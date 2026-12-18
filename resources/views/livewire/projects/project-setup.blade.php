@@ -88,7 +88,7 @@
                     <p class="text-xs text-slate-700">
                         {{ \Illuminate\Support\Carbon::parse($plannedStartDate)->format('d/m/Y') }} – {{ \Illuminate\Support\Carbon::parse($plannedEndDate)->format('d/m/Y') }}
                     </p>
-                    <p class="text-[11px] text-slate-500">Tarikh projek dan tarikh sasaran aktiviti sedia ada dipinda melalui <span class="font-semibold">Pinda Jadual</span> (justifikasi wajib). Hanya aktiviti baharu memerlukan tarikh sasaran di sini.</p>
+                    <p class="text-[11px] text-slate-500">Tempoh projek dipinda melalui <span class="font-semibold">Pinda Jadual</span>.</p>
                 @else
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl">
                         <div>
@@ -104,8 +104,8 @@
                     </div>
                     {{-- KP1 (K1–K3, K6) --}}
                     <p class="text-[11px] text-slate-500">Tempoh Projek bermula dari <span class="font-semibold">Tarikh SST</span>. Masukkan anggaran jangkaan Tarikh SST dan tarikh tamat kontrak. Tempoh sebenar ditetapkan secara automatik apabila aktiviti SST ditanda siap dan maklumat kontrak direkodkan.</p>
-                    <p class="text-[11px] text-slate-500"><span class="font-semibold">Tarikh sasaran aktiviti adalah pilihan.</span> Pemantauan boleh dimulakan dengan Tarikh Mula dan Tarikh Tamat Projek sahaja; tarikh sasaran diisi kemudian melalui Pinda Jadual. Sehingga semua tarikh sasaran ditetapkan, kemajuan dirancang dan lampu jadual tidak dikira.</p>
-                    <p class="text-[11px] text-slate-500">Tarikh sasaran aktiviti <span class="font-semibold">pra-SST</span> (Penyediaan Dokumen, Proses Perolehan, SST) boleh sebelum Tarikh Mula Projek. Aktiviti lain mesti dalam Tempoh Projek.</p>
+                    {{-- KP2 (K12, K13, K14) --}}
+                    <p class="text-[11px] text-slate-500"><span class="font-semibold">Kemajuan dirancang</span> dikira mengikut peratus masa yang telah berlalu dalam Tempoh Projek. <span class="font-semibold">Tarikh dilaksanakan</span> setiap aktiviti direkod semasa Tanda Siap dalam tempoh kemas kini kemajuan yang dibuka oleh Urus Setia.</p>
                 @endif
             </section>
 
@@ -146,7 +146,6 @@
                                     <th scope="col" class="p-3">Aktiviti</th>
                                     <th scope="col" class="p-3 text-right">Pemberat (%)</th>
                                     <th scope="col" class="p-3">Dokumen Wajib</th>
-                                    <th scope="col" class="p-3 w-48">Tarikh Sasaran <span class="font-normal text-slate-500">(pilihan)</span></th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
@@ -171,19 +170,7 @@
                                             @if ($isCompleted)<span class="ml-1 text-[11px] font-bold text-emerald-700">(telah ditanda siap)</span>@endif
                                         </td>
                                         <td class="p-3 text-right tabular-nums">{{ number_format((float) $activity->weight, 2) }}</td>
-                                        <td class="p-3 text-slate-600">{{ $activity->requires_document ? ($activity->document_label ?? 'Ya') : '-' }}</td>
-                                        <td class="p-3">
-                                            @if (! $selected)
-                                                <span class="text-slate-400">-</span>
-                                            @elseif ($isExisting)
-                                                <span class="tabular-nums">{{ $existingDates[$key] ? \Illuminate\Support\Carbon::parse($existingDates[$key])->format('d/m/Y') : '-' }}</span>
-                                            @else
-                                                <input type="date" wire:model="phases.{{ $index }}.activities.{{ $activity->id }}.target_date"
-                                                    @unless ($activity->kind?->isPreSst()) min="{{ $plannedStartDate }}" max="{{ $plannedEndDate }}" @endunless
-                                                    aria-label="Tarikh sasaran {{ $activity->name }}" class="{{ $inputClass }}">
-                                            @endif
-                                            @error("phases.{$index}.activities.{$activity->id}") <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
-                                        </td>
+                                        <td class="p-3 text-slate-600">{{ $activity->requires_document && ! ($activity->kind?->isDocumentExempt() ?? false) ? ($activity->document_label ?? 'Ya') : 'Tidak wajib' }}</td>
                                     </tr>
                                 @endforeach
                             </tbody>

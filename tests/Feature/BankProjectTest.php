@@ -386,7 +386,7 @@ class BankProjectTest extends TestCase
         Livewire::actingAs($this->urusSetia)->test(ProjectList::class)->assertSee('Menunggu Pegawai v2');
     }
 
-    public function test_v2_officer_completes_v1_schedule_using_v1_completion_dates(): void
+    public function test_v2_officer_sets_project_period_for_running_v1_project(): void
     {
         $application = $this->legacyApplication(['procurement_type_id' => $this->masterId(ProcurementType::class, 'pembangunan_aplikasi')], Decision::Approved);
         $project = $this->legacyProject($application, ProjectStatus::InProgress, completedSequences: [1, 2]);
@@ -394,61 +394,23 @@ class BankProjectTest extends TestCase
         $project->refresh();
 
         $this->assertTrue($this->officer->can('manage', $project));
-        $this->assertNull(app(ProgressCalculator::class)->forProject($project, today())->planned, 'Jadual belum lengkap: tiada data rancangan');
+        $this->assertNull(app(ProgressCalculator::class)->forProject($project, today())->planned, 'Tiada Tempoh Projek: tiada data rancangan');
 
-        $component = Livewire::actingAs($this->officer)->test(ShowProject::class, ['uuid' => $project->uuid])
-            ->assertSee('Jadual belum lengkap')
+        // KP2 (K12, K13): hanya Tempoh Projek; penetapan kali pertama tanpa justifikasi.
+        Livewire::actingAs($this->officer)->test(ShowProject::class, ['uuid' => $project->uuid])
+            ->assertSee('Tempoh Projek belum ditetapkan')
             ->assertDontSee('Menunggu Pegawai v2')
             ->call('openScheduleModal')
-            ->assertSee('Lengkapkan Jadual Projek (SPPICT v1)')
-            ->assertSet('justification', 'Melengkapkan jadual projek SPPICT v1 dalam SPPICT v2.');
-
-        // Aktiviti siap dalam v1 dibiarkan kosong (tarikh siap 2024 sebelum tempoh projek); yang belum siap diisi.
-        $targets = [];
-        foreach ($project->activities()->get() as $activity) {
-            $targets[$activity->uuid] = $activity->is_completed ? '' : '2027-06-30';
-        }
-
-        $component->set('plannedStartDate', '2026-01-01')
+            ->assertSee('Tetapkan Tempoh Projek (SPPICT v1)')
+            ->set('plannedStartDate', '2026-01-01')
             ->set('plannedEndDate', '2027-12-31')
-            ->set('targetDates', $targets)
             ->call('saveSchedule')
             ->assertHasNoErrors();
 
-        foreach ($project->activities()->get() as $activity) {
-            $expected = $activity->is_completed ? $activity->actual_completion_date->toDateString() : '2027-06-30';
-            $this->assertSame($expected, $activity->target_date->toDateString());
-        }
-
         $project->refresh();
         $this->assertSame('2026-01-01', $project->planned_start_date->toDateString());
-        $this->assertNotNull(app(ProgressCalculator::class)->forProject($project, today())->planned, 'Jadual lengkap: kemajuan dirancang dikira');
-        $this->assertNotNull($project->planned_progress_percent);
-    }
-
-    public function test_incomplete_v1_activities_may_stay_without_target_until_schedule_is_completed(): void
-    {
-        $application = $this->legacyApplication(['procurement_type_id' => $this->masterId(ProcurementType::class, 'pembangunan_aplikasi')], Decision::Approved);
-        $project = $this->legacyProject($application, ProjectStatus::InProgress, completedSequences: [1]);
-        $this->appointOfficer($application);
-
-        // Tarikh sasaran pilihan (17/12/2026): tempoh projek disimpan, aktiviti belum siap boleh kekal kosong.
-        app(ProjectMonitoringService::class)->amendSchedule($project->fresh(), $this->officer, [
-            'planned_start_date' => '2026-01-01',
-            'planned_end_date' => '2027-12-31',
-            'activities' => [],
-        ], null);
-
-        $project->refresh();
-        $this->assertSame('2026-01-01', $project->planned_start_date->toDateString());
-        $this->assertNull($project->planned_progress_percent, 'Tiada data rancangan sehingga semua tarikh sasaran ditetapkan');
-
-        // Tarikh yang diisi tetap mesti dalam tempoh projek (aktiviti bukan pra-SST).
-        $this->expectException(ValidationException::class);
-        $kickoff = $project->activities()->where('sequence', 4)->sole();
-        app(ProjectMonitoringService::class)->amendSchedule($project, $this->officer, [
-            'planned_start_date' => '2026-01-01', 'planned_end_date' => '2027-12-31', 'activities' => [$kickoff->uuid => '2028-03-01'],
-        ], null);
+        $this->assertNotNull($project->planned_progress_percent, 'Tempoh ditetapkan: kemajuan dirancang dikira ikut masa');
+        $this->assertSame(0, \App\Models\ProjectScheduleChange::where('project_id', $project->id)->count(), 'Penetapan kali pertama tidak direkod sebagai pindaan');
     }
 
     // --- PAPAN PEMUKA: PENAPIS SUMBER ---

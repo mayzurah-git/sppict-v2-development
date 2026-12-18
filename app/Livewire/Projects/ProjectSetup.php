@@ -209,7 +209,7 @@ class ProjectSetup extends Component
                 'name' => $phase['name'] ?? '',
                 'activities' => collect($phase['activities'] ?? [])
                     ->filter(fn (array $row) => ! empty($row['selected']))
-                    ->map(fn (array $row) => $row['target_date'] ?? '')
+                    ->map(fn () => true)   // KP2 (K12): tiada tarikh sasaran aktiviti
                     ->all(),
             ])->all(),
         ];

@@ -141,6 +141,15 @@ class ProjectPolicy
     }
 
     /**
+     * KP2 (K18): buka kemas kini kemajuan secara khas bagi satu projek di luar tempoh mesyuarat: Urus Setia sahaja,
+     * bagi projek yang belum baca sahaja.
+     */
+    public function openProgressUpdate(User $user, Project $project): bool
+    {
+        return $this->isUrusSetia($user) && ! $project->isReadOnly();
+    }
+
+    /**
      * Rekod kelulusan JPICT (pilihan, I.1): Urus Setia sahaja, bagi projek v2 yang memerlukan JPICT.
      */
     public function recordJpict(User $user, Project $project): bool

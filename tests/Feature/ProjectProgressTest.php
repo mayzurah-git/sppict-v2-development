@@ -7,6 +7,7 @@ use App\Enums\DecisionStage;
 use App\Enums\OfficerRole;
 use App\Enums\ProgressReportStatus;
 use App\Enums\ProgressUpdateType;
+use App\Enums\ProjectSource;
 use App\Livewire\Projects\ProgressReportPage;
 use App\Livewire\Projects\ShowProject;
 use App\Models\Agency;
@@ -96,7 +97,7 @@ class ProjectProgressTest extends TestCase
     public function test_required_document_must_be_uploaded_before_activity_is_completed(): void
     {
         $project = $this->project();
-        $activity = $this->activity($project, 1); // Penyediaan Dokumen Tender: dokumen wajib
+        $activity = $this->activity($project, 4); // Mesyuarat Kickoff: dokumen wajib (K19: Tender / Perolehan dikecualikan)
 
         $this->assertTrue($activity->requires_document);
         $this->assertValidationError(fn () => $this->progress()->completeActivity($activity, $this->primary, '2027-02-10', null), 'document');
@@ -134,6 +135,70 @@ class ProjectProgressTest extends TestCase
         $this->progress()->completeActivity($training, $this->primary, '2027-05-01', null);
 
         $this->assertTrue($training->fresh()->is_completed);
+    }
+
+    public function test_tender_and_procurement_need_only_the_completion_date(): void
+    {
+        // KP2 (K19): Penyediaan Dokumen Tender / Sebut Harga dan Proses Perolehan â€” tarikh dilaksanakan sahaja.
+        $project = $this->project();
+        $tender = $this->activity($project, 1);
+        $procurement = $this->activity($project, 2);
+
+        foreach ([$tender, $procurement] as $activity) {
+            $this->assertTrue($activity->requires_document);   // snapshot templat tidak diubah
+            $this->assertFalse($activity->documentRequired());
+        }
+
+        $this->progress()->completeActivity($tender, $this->primary, '2027-02-10', null);
+        $this->progress()->completeActivity($procurement, $this->primary, '2027-03-10', null);
+        $this->assertTrue($tender->fresh()->is_completed);
+        $this->assertTrue($procurement->fresh()->is_completed);
+        $this->assertSame(0, ProjectProgressAttachment::count());
+
+        // Dokumen pilihan masih boleh dimuat naik dan dipadam walaupun aktiviti telah ditanda siap
+        $document = $this->progress()->uploadAttachment($project, $this->primary, $this->pdf(), activity: $tender);
+        $this->progress()->deleteAttachment($document, $this->primary);
+        $this->assertSoftDeleted($document);
+
+        // Aktiviti lain kekal wajib dokumen
+        $this->assertTrue($this->activity($project, 4)->documentRequired());
+    }
+
+    public function test_v1_activity_date_correction_does_not_require_document(): void
+    {
+        // KP2 (K20): aktiviti yang ditanda siap dalam SPPICT v1 (tanpa dokumen) boleh dibetulkan tarikhnya.
+        $project = $this->project();
+        $project->forceFill(['source' => ProjectSource::V1])->save();
+        $kickoff = $this->activity($project, 4);
+        $kickoff->forceFill(['is_completed' => true, 'actual_completion_date' => '2027-04-01', 'completion_date_estimated' => true, 'completed_at' => '2027-04-01'])->save();
+
+        $this->assertTrue($kickoff->fresh()->documentRequired());   // belum dibatalkan: tiada perubahan
+
+        $this->progress()->uncompleteActivity($kickoff, $this->primary, 'Tarikh v1 tersilap.');
+        $this->assertFalse($kickoff->fresh()->documentRequired());
+
+        $this->progress()->completeActivity($kickoff, $this->primary, '2027-04-15', 'Tarikh sebenar mesyuarat.');
+        $kickoff->refresh();
+        $this->assertTrue($kickoff->is_completed);
+        $this->assertSame('2027-04-15', $kickoff->actual_completion_date->toDateString());
+        $this->assertFalse($kickoff->completion_date_estimated);
+
+        // Aktiviti v1 yang belum pernah ditanda siap kekal wajib dokumen
+        $uat = $this->activity($project, 7);
+        $this->assertValidationError(fn () => $this->progress()->completeActivity($uat, $this->primary, '2027-05-01', null), 'document');
+    }
+
+    public function test_v2_activity_correction_still_requires_document(): void
+    {
+        $project = $this->project();
+        $kickoff = $this->activity($project, 4);
+        $document = $this->progress()->uploadAttachment($project, $this->primary, $this->pdf(), activity: $kickoff);
+        $this->progress()->completeActivity($kickoff, $this->primary, '2027-04-01', null);
+        $this->progress()->uncompleteActivity($kickoff, $this->primary, 'Tarikh tersilap.');
+        $this->progress()->deleteAttachment($document, $this->primary);
+
+        $this->assertTrue($kickoff->fresh()->documentRequired());
+        $this->assertValidationError(fn () => $this->progress()->completeActivity($kickoff, $this->primary, '2027-04-15', null), 'document');
     }
 
     public function test_completion_date_is_required_and_not_in_the_future(): void
@@ -220,7 +285,7 @@ class ProjectProgressTest extends TestCase
     public function test_required_document_of_completed_activity_cannot_be_deleted(): void
     {
         $project = $this->project();
-        $activity = $this->activity($project, 1);
+        $activity = $this->activity($project, 4);
         $document = $this->progress()->uploadAttachment($project, $this->primary, $this->pdf(), activity: $activity);
         $this->progress()->completeActivity($activity, $this->primary, '2027-02-10', null);
 
@@ -338,8 +403,8 @@ class ProjectProgressTest extends TestCase
             ApplicationOfficer::where('application_id', $project->application_id)->where('user_id', $this->secondary->id)->value('id'),
             $report->application_officer_id,
         );
-        // SP4: peratus daripada snapshot pada 31/03: siap Tender (5); dirancang seq 1–3 (5+10+5 = 20)
-        $this->assertSame(['5.00', '20.00', '-15.00'], [$report->actual_progress_percent, $report->planned_progress_percent, $report->variance_percent]);
+        // SP4 + KP2 (K13): peratus daripada snapshot pada 31/03: siap Tender (5); dirancang = 89 / 364 hari = 24.45
+        $this->assertSame(['5.00', '24.45', '-19.45'], [$report->actual_progress_percent, $report->planned_progress_percent, $report->variance_percent]);
 
         $this->assertCount(10, $report->activitySnapshots);
         $rows = $report->activitySnapshots->keyBy('sequence');
@@ -347,9 +412,7 @@ class ProjectProgressTest extends TestCase
         $this->assertSame('2027-03-10', $rows[1]->actual_completion_date->toDateString());
         $this->assertFalse($rows[9]->is_completed);             // siap selepas tarikh penilaian
         $this->assertNull($rows[9]->actual_completion_date);
-        $this->assertTrue($rows[1]->is_planned_due);            // sasaran 15/01
-        $this->assertTrue($rows[3]->is_planned_due);            // sasaran 15/03
-        $this->assertFalse($rows[4]->is_planned_due);           // sasaran 15/04
+        $this->assertNull($rows[1]->target_date);               // KP2 (K12): tiada tarikh sasaran aktiviti
         $this->assertSame('5.00', $rows[1]->weight);
 
         // Dikunci
@@ -377,10 +440,10 @@ class ProjectProgressTest extends TestCase
 
     public function test_progress_cache_is_refreshed_after_changes_and_daily(): void
     {
-        $project = $this->project(); // hari ini 20/05/2027: sasaran 15/01–15/05 (seq 1–5 = 5+10+5+5+5) telah berlalu
+        $project = $this->project(); // KP2 (K13): 20/05/2027, Tempoh 01/01â€“31/12/2027 => dirancang 139 / 364 hari = 38.19
 
         $project->refresh();
-        $this->assertSame(['0.00', '30.00', '-30.00', 'RED'], [$project->actual_progress_percent, $project->planned_progress_percent, $project->variance_percent, $project->status_indicator]);
+        $this->assertSame(['0.00', '38.19', '-38.19', 'RED'], [$project->actual_progress_percent, $project->planned_progress_percent, $project->variance_percent, $project->status_indicator]);
         $this->assertSame('2027-05-20', $project->progress_evaluated_at->toDateString());
 
         $tender = $this->activity($project, 1);
@@ -389,20 +452,19 @@ class ProjectProgressTest extends TestCase
         $this->progress()->completeActivity($this->activity($project, 9), $this->primary, '2027-05-01', null); // Latihan (5)
 
         $project->refresh();
-        $this->assertSame(['10.00', '30.00', '-20.00', 'RED'], [$project->actual_progress_percent, $project->planned_progress_percent, $project->variance_percent, $project->status_indicator]);
+        $this->assertSame(['10.00', '38.19', '-28.19', 'RED'], [$project->actual_progress_percent, $project->planned_progress_percent, $project->variance_percent, $project->status_indicator]);
         $this->assertSame('10.00', $project->physical_progress_percent); // papan pemuka lama diselaraskan
         $this->assertSame('10.00', $project->phases()->first()->actual_progress_percent);
 
         $this->progress()->uncompleteActivity($this->activity($project, 9), $this->primary, 'Belum dilaksanakan.');
         $this->assertSame('5.00', $project->fresh()->actual_progress_percent);
 
-        // Pindaan jadual: anjak Mesyuarat Kickoff (sasaran 15/04) ke 30/06 => dirancang 25
+        // Pindaan Tempoh Projek (anggaran): lanjut hingga 31/12/2028 => dirancang 139 / 730 hari = 19.04
         app(ProjectMonitoringService::class)->amendSchedule($project, $this->primary, [
             'planned_start_date' => '2027-01-01',
-            'planned_end_date' => '2027-12-31',
-            'activities' => [$this->activity($project, 4)->uuid => '2027-06-30'],
-        ], 'Kickoff dianjakkan.');
-        $this->assertSame(['5.00', '25.00', '-20.00'], [$project->fresh()->actual_progress_percent, $project->fresh()->planned_progress_percent, $project->fresh()->variance_percent]);
+            'planned_end_date' => '2028-12-31',
+        ], 'Tempoh projek dilanjutkan.');
+        $this->assertSame(['5.00', '19.04', '-14.04'], [$project->fresh()->actual_progress_percent, $project->fresh()->planned_progress_percent, $project->fresh()->variance_percent]);
 
         // Masa berlalu tanpa kemas kini: arahan harian mengemas kini nilai dirancang sahaja
         $this->travelTo(Carbon::parse('2027-07-01 01:00'));
@@ -410,15 +472,15 @@ class ProjectProgressTest extends TestCase
 
         $project->refresh();
         $this->assertSame('5.00', $project->actual_progress_percent);
-        // Dirancang pada 01/07: seq 1–3 (20) + seq 4 (30/06, 5) + seq 5 (5) + seq 6 (15/06, 30) = 60
-        $this->assertSame('60.00', $project->planned_progress_percent);
-        $this->assertSame('-55.00', $project->variance_percent);
+        // Dirancang pada 01/07/2027: 181 / 730 hari = 24.79
+        $this->assertSame('24.79', $project->planned_progress_percent);
+        $this->assertSame('-19.79', $project->variance_percent);
         $this->assertSame('2027-07-01', $project->progress_evaluated_at->toDateString());
 
         // Skrin Maklumat Projek mengira secara langsung dan memaparkan nilai yang sama
         $this->actingAs($this->primary)->get(route('projects.show', $project->uuid))
-            ->assertOk()->assertSee('5.00%')->assertSee('60.00%')->assertSee('-55.00')->assertSee('Lewat · Merah');
-        $this->actingAs($this->primary)->get(route('projects.index'))->assertSee('Lewat')->assertSee('-55.00 mata · Merah');
+            ->assertOk()->assertSee('5.00%')->assertSee('24.79%')->assertSee('-19.79');
+        $this->actingAs($this->primary)->get(route('projects.index'))->assertSee('Lewat')->assertSee('-19.79 mata');
     }
 
     // --- SKRIN (LIVEWIRE) ---
@@ -426,7 +488,7 @@ class ProjectProgressTest extends TestCase
     public function test_officer_completes_activity_and_submits_report_through_the_screens(): void
     {
         $project = $this->project();
-        $tender = $this->activity($project, 1);
+        $tender = $this->activity($project, 4);
 
         $component = Livewire::actingAs($this->primary)->test(ShowProject::class, ['uuid' => $project->uuid])
             ->call('openActivityModal', $tender->uuid)
@@ -507,7 +569,7 @@ class ProjectProgressTest extends TestCase
     }
 
     /**
-     * Projek Templat D Tidak Berfasa: 01/01/2027 – 31/12/2027, tarikh sasaran aktiviti ke-n = 15 hari bulan n.
+     * Projek Templat D Tidak Berfasa: 01/01/2027 â€“ 31/12/2027, tarikh sasaran aktiviti ke-n = 15 hari bulan n.
      */
     private function project(): Project
     {
@@ -555,6 +617,9 @@ class ProjectProgressTest extends TestCase
 
         // KP1 (K7): Laporan Bulanan bermula dari bulan Mulakan Pemantauan; ujian ini mengandaikan Januari 2027.
         $project->forceFill(['started_at' => '2027-01-02 09:00:00'])->save();
+
+        // KP2 (K15, K18): Tanda Siap memerlukan tempoh kemas kini dibuka; ujian ini membukanya secara khas.
+        \App\Models\ProjectUpdateOpening::create(['project_id' => $project->id, 'open_until' => '2099-12-31', 'remarks' => 'Ujian', 'opened_by' => $this->urusSetia->id]);
 
         return $project->fresh();
     }

@@ -24,6 +24,15 @@ enum ActivityKind: string
     }
 
     /**
+     * KP2 (K19): Penyediaan Dokumen Tender / Sebut Harga dan Proses Perolehan tidak memerlukan dokumen sokongan;
+     * memadai tarikh dilaksanakan. Dokumen masih boleh dimuat naik secara pilihan.
+     */
+    public function isDocumentExempt(): bool
+    {
+        return in_array($this, [self::TenderDocument, self::Procurement], true);
+    }
+
+    /**
      * Medan tambahan pilihan: kunci => [label, jenis input].
      *
      * @return array<string, array{0: string, 1: string}>

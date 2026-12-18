@@ -50,17 +50,21 @@ class ProjectProgressService
                 throw ValidationException::withMessages(['activity' => 'Aktiviti ini telah ditanda siap.']);
             }
 
+            // KP2 (K15): Tanda Siap hanya dalam tempoh kemas kini kemajuan (atau pembukaan khas, K18).
+            app(ProgressUpdateWindow::class)->ensureOpen($project);
+
             $date = $this->date($completionDate);
             if ($date === null) {
-                throw ValidationException::withMessages(['completionDate' => 'Tarikh sebenar siap wajib diisi.']);
+                throw ValidationException::withMessages(['completionDate' => 'Tarikh dilaksanakan wajib diisi.']);
             }
             if ($date->gt(today())) {
-                throw ValidationException::withMessages(['completionDate' => 'Tarikh sebenar siap tidak boleh melebihi tarikh hari ini.']);
+                throw ValidationException::withMessages(['completionDate' => 'Tarikh dilaksanakan tidak boleh melebihi tarikh hari ini.']);
             }
 
             $remarks = $this->remarks($remarks, required: false);
 
-            if ($locked->requires_document && ! $locked->attachments()->exists()) {
+            // KP2 (K19, K20): pengecualian dokumen — lihat ProjectProgressActivity::documentRequired().
+            if ($locked->documentRequired() && ! $locked->attachments()->exists()) {
                 $label = $locked->document_label ?: 'Dokumen sokongan';
                 throw ValidationException::withMessages(['document' => "{$label} wajib dimuat naik sebelum aktiviti ini ditanda siap."]);
             }
@@ -73,6 +77,7 @@ class ProjectProgressService
             $locked->update([
                 'is_completed' => true,
                 'actual_completion_date' => $date,
+                'completion_date_estimated' => false,   // tarikh dimasukkan pegawai, bukan anggaran v1
                 'details' => $cleanDetails ?: null,
                 'completed_by' => $actor->id,
                 'completed_at' => now(),
@@ -116,6 +121,9 @@ class ProjectProgressService
             if (! $locked->is_completed) {
                 throw ValidationException::withMessages(['activity' => 'Aktiviti ini belum ditanda siap.']);
             }
+
+            // KP2 (K15): Batal Tanda Siap juga hanya dalam tempoh kemas kini kemajuan.
+            app(ProgressUpdateWindow::class)->ensureOpen($project);
 
             $remarks = $this->remarks($remarks, required: true);
             $previousDate = $locked->actual_completion_date;
@@ -256,7 +264,7 @@ class ProjectProgressService
             }
 
             $activity = $attachment->activity;
-            if ($activity && $activity->is_completed && $activity->requires_document
+            if ($activity && $activity->is_completed && $activity->documentRequired()
                 && $activity->attachments()->whereKeyNot($attachment->id)->doesntExist()) {
                 throw ValidationException::withMessages(['attachment' => 'Dokumen wajib bagi aktiviti yang telah ditanda siap tidak boleh dipadam. Batalkan tanda siap dahulu atau muat naik dokumen pengganti.']);
             }

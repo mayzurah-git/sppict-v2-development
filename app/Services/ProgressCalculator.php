@@ -14,8 +14,11 @@ use Illuminate\Support\Facades\DB;
  *
  * Bagi setiap fasa:
  *   Sebenar   = Σ pemberat aktiviti siap (pada / sebelum tarikh penilaian) ÷ Σ pemberat aktiviti fasa × 100
- *   Dirancang = Σ pemberat aktiviti dengan tarikh sasaran <= tarikh penilaian ÷ Σ pemberat aktiviti fasa × 100
- * Jumlah pemberat fasa selain 100 dikira secara berkadar (Model 2). Kemajuan projek = purata sama rata fasa.
+ * Jumlah pemberat fasa selain 100 dikira secara berkadar (Model 2). Kemajuan sebenar projek = purata sama rata fasa.
+ *
+ * KP2 (K12, K13): tiada tarikh sasaran aktiviti. Kemajuan dirancang = peratus masa yang telah berlalu dalam
+ * Tempoh Projek (Tarikh Mula hingga Tarikh Tamat Projek), sama bagi semua fasa. Tanpa Tempoh Projek: tiada data
+ * rancangan. Sebelum SST, Tempoh Projek ialah anggaran pegawai.
  * Varians = Sebenar − Dirancang (nilai dibundarkan, supaya angka yang dipaparkan konsisten).
  *
  * Kaedah compute() adalah tulen (tiada akses pangkalan data). Aritmetik dalam unit 0.01 pemberat (integer).
@@ -23,19 +26,18 @@ use Illuminate\Support\Facades\DB;
 class ProgressCalculator
 {
     /**
-     * @param  iterable<int, iterable<array{weight: mixed, target_date: ?CarbonInterface, is_completed: bool, actual_completion_date: ?CarbonInterface}>>  $phases
+     * @param  iterable<int, iterable<array{weight: mixed, is_completed: bool, actual_completion_date: ?CarbonInterface}>>  $phases
      *         aktiviti dikumpulkan mengikut nombor fasa
      */
-    public function compute(iterable $phases, CarbonInterface $evaluationDate): ProgressResult
+    public function compute(iterable $phases, CarbonInterface $evaluationDate, ?CarbonInterface $projectStart = null, ?CarbonInterface $projectEnd = null): ProgressResult
     {
         $date = $evaluationDate->copy()->startOfDay();
+        $planned = $this->plannedByTime($date, $projectStart, $projectEnd);
         $results = [];
 
         foreach ($phases as $number => $activities) {
             $total = 0;
             $completed = 0;
-            $due = 0;
-            $scheduleComplete = true;
 
             foreach ($activities as $activity) {
                 $weight = (int) round(((float) $activity['weight']) * 100);
@@ -46,12 +48,6 @@ class ProgressCalculator
                 if ($done) {
                     $completed += $weight;
                 }
-
-                if ($activity['target_date'] === null) {
-                    $scheduleComplete = false;
-                } elseif ($activity['target_date']->copy()->startOfDay()->lte($date)) {
-                    $due += $weight;
-                }
             }
 
             if ($total === 0) {
@@ -60,7 +56,7 @@ class ProgressCalculator
 
             $results[$number] = [
                 'actual' => $completed * 100 / $total,
-                'planned' => $scheduleComplete ? $due * 100 / $total : null,
+                'planned' => $planned,
             ];
         }
 
@@ -87,6 +83,28 @@ class ProgressCalculator
     }
 
     /**
+     * KP2 (K13): peratus masa berlalu dalam Tempoh Projek pada tarikh penilaian (0 sebelum mula, 100 pada / selepas tamat).
+     */
+    public function plannedByTime(CarbonInterface $date, ?CarbonInterface $start, ?CarbonInterface $end): ?float
+    {
+        if ($start === null || $end === null) {
+            return null;
+        }
+
+        $start = $start->copy()->startOfDay();
+        $end = $end->copy()->startOfDay();
+
+        if ($date->lte($start)) {
+            return 0.0;
+        }
+        if ($date->gte($end) || $end->lte($start)) {
+            return 100.0;
+        }
+
+        return $start->diffInDays($date) * 100 / $start->diffInDays($end);
+    }
+
+    /**
      * Kemajuan semasa projek (aktiviti aktif) pada tarikh penilaian (lalai hari ini).
      */
     public function forProject(Project $project, ?CarbonInterface $evaluationDate = null): ProgressResult
@@ -97,13 +115,12 @@ class ProgressCalculator
         foreach ($project->phases as $phase) {
             $phases[$phase->phase_number] = $phase->activities->map(fn ($activity) => [
                 'weight' => $activity->weight,
-                'target_date' => $activity->target_date,
                 'is_completed' => (bool) $activity->is_completed,
                 'actual_completion_date' => $activity->actual_completion_date,
             ])->all();
         }
 
-        return $this->compute($phases, $evaluationDate ?? today());
+        return $this->compute($phases, $evaluationDate ?? today(), $project->planned_start_date, $project->planned_end_date);
     }
 
     /**
@@ -119,13 +136,15 @@ class ProgressCalculator
         foreach ($report->activitySnapshots()->get() as $row) {
             $phases[$row->phase_number][] = [
                 'weight' => $row->weight,
-                'target_date' => $row->target_date,
                 'is_completed' => (bool) $row->is_completed,
                 'actual_completion_date' => $row->actual_completion_date,
             ];
         }
 
-        return $this->compute($phases, $report->evaluation_date);
+        // KP2 (K13): Tempoh Projek semasa digunakan sebagai asas kemajuan dirancang laporan.
+        $project = $report->project;
+
+        return $this->compute($phases, $report->evaluation_date, $project?->planned_start_date, $project?->planned_end_date);
     }
 
     /**

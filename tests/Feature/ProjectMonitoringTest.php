@@ -123,7 +123,7 @@ class ProjectMonitoringTest extends TestCase
             $source = $template[$activity->progress_template_activity_id];
             $this->assertSame([$source->sequence, $source->name, $source->weight, $source->requires_document, $source->document_label],
                 [$activity->sequence, $activity->name, $activity->weight, $activity->requires_document, $activity->document_label]);
-            $this->assertNotNull($activity->target_date);
+            $this->assertNull($activity->target_date);   // KP2 (K12): tiada tarikh sasaran aktiviti
             $this->assertFalse($activity->is_completed);
         }
 
@@ -248,37 +248,26 @@ class ProjectMonitoringTest extends TestCase
 
     // --- TARIKH ---
 
-    public function test_project_and_target_dates_are_validated(): void
+    public function test_project_dates_are_validated(): void
     {
         $application = $this->approvedApplication();
-        $ids = $this->templateIds('D');
-
-        // Tarikh sasaran pilihan (17/12/2026); nilai yang diisi tetapi tidak sah tetap ditolak.
-        $garbage = $this->singlePhaseInput($application);
-        $garbage['phases'][0]['activities'][$ids[3]] = 'bukan-tarikh';
-        $this->assertValidationError(fn () => $this->service()->start($application, $this->primary, $garbage), "phases.0.activities.{$ids[3]}");
-
-        $outside = $this->singlePhaseInput($application);
-        $outside['phases'][0]['activities'][$ids[9]] = '2028-01-15';
-        $this->assertValidationError(fn () => $this->service()->start($application, $this->primary, $outside), "phases.0.activities.{$ids[9]}");
-
-        $invalid = $this->singlePhaseInput($application);
-        $invalid['phases'][0]['activities'][$ids[0]] = '2027-02-30';
-        $this->assertValidationError(fn () => $this->service()->start($application, $this->primary, $invalid), "phases.0.activities.{$ids[0]}");
 
         $reversed = $this->singlePhaseInput($application);
         $reversed['planned_end_date'] = '2026-12-31';
         $this->assertValidationError(fn () => $this->service()->start($application, $this->primary, $reversed), 'planned_end_date');
 
+        $invalid = $this->singlePhaseInput($application);
+        $invalid['planned_start_date'] = '2027-02-30';
+        $this->assertValidationError(fn () => $this->service()->start($application, $this->primary, $invalid), 'planned_start_date');
+
         $this->assertSame(0, Project::count());
     }
 
-    public function test_monitoring_starts_with_project_dates_only_and_targets_are_filled_later(): void
+    public function test_monitoring_starts_with_project_period_only_and_planned_follows_time(): void
     {
         $application = $this->approvedApplication();
-        $ids = $this->templateIds('D');
 
-        // Keputusan pemilik 17/12/2026: Tarikh Mula / Tamat Projek sahaja; tarikh sasaran aktiviti pilihan.
+        // KP2 (K12): Tarikh Mula / Tamat Projek sahaja; tiada tarikh sasaran aktiviti.
         $project = $this->service()->start($application, $this->primary, [
             'is_phased' => false, 'planned_start_date' => self::START, 'planned_end_date' => self::END, 'phases' => [['activities' => []]],
         ]);
@@ -286,55 +275,33 @@ class ProjectMonitoringTest extends TestCase
         $project->refresh();
         $this->assertCount(10, $project->activities);
         $this->assertTrue($project->activities->every(fn ($activity) => $activity->target_date === null));
-        $this->assertNull($project->planned_progress_percent, 'Tiada data rancangan sehingga semua tarikh sasaran ditetapkan');
+
+        // KP2 (K13): dirancang = peratus masa berlalu dalam Tempoh Projek
+        $this->travelTo(\Carbon\Carbon::parse('2027-07-02'));
+        app(\App\Services\ProgressCalculator::class)->refresh($project->fresh());
+        $this->assertSame('50.00', $project->fresh()->planned_progress_percent);
+        $this->assertSame('-50.00', $project->fresh()->variance_percent);
 
         Livewire::actingAs($this->primary)->test(ShowProject::class, ['uuid' => $project->uuid])
-            ->assertSee('10 aktiviti belum mempunyai tarikh sasaran');
-
-        // Penetapan kali pertama melalui Pinda Jadual: tanpa justifikasi, tidak direkod sebagai pindaan.
-        $first = $project->activities->firstWhere('sequence', 1);
-        $this->service()->amendSchedule($project, $this->primary, [
-            'planned_start_date' => self::START, 'planned_end_date' => self::END, 'activities' => [$first->uuid => '2027-01-20'],
-        ], null);
-        $this->assertSame('2027-01-20', $first->fresh()->target_date->toDateString());
-        $this->assertSame(0, ProjectScheduleChange::count());
-
-        // Mengubah tarikh yang telah ditetapkan ialah pindaan: justifikasi wajib dan direkodkan.
-        $this->assertValidationError(fn () => $this->service()->amendSchedule($project->fresh(), $this->primary, [
-            'planned_start_date' => self::START, 'planned_end_date' => self::END, 'activities' => [$first->uuid => '2027-02-20'],
-        ], ''), 'justification');
-
-        // Tarikh yang telah ditetapkan tidak boleh dikosongkan.
-        $this->assertValidationError(fn () => $this->service()->amendSchedule($project->fresh(), $this->primary, [
-            'planned_start_date' => self::START, 'planned_end_date' => self::END, 'activities' => [$first->uuid => ''],
-        ], 'Cubaan kosongkan.'), "activities.{$first->uuid}");
-
-        // Lengkapkan semua tarikh sasaran: kemajuan dirancang dikira.
-        $targets = $project->activities()->get()->mapWithKeys(fn ($activity) => [$activity->uuid => sprintf('2027-%02d-15', $activity->sequence)])->all();
-        $this->service()->amendSchedule($project->fresh(), $this->primary, ['planned_start_date' => self::START, 'planned_end_date' => self::END, 'activities' => $targets], 'Tarikh aktiviti 1 dipinda.');
-        $this->assertNotNull($project->fresh()->planned_progress_percent);
-        $this->assertSame(1, ProjectScheduleChange::count(), 'Hanya pindaan tarikh aktiviti 1 direkodkan');
+            ->assertDontSee('Tarikh Sasaran')
+            ->assertSee('Tarikh Dilaksanakan');
     }
 
     // --- STRUKTUR & KUNCI (L.3) ---
 
-    public function test_structure_can_be_changed_before_lock_keeping_existing_target_dates(): void
+    public function test_structure_can_be_changed_before_lock(): void
     {
         $application = $this->approvedApplication();
         $project = $this->service()->start($application, $this->primary, $this->singlePhaseInput($application));
         $ids = $this->templateIds('D');
-        $originalDate = $project->activities()->where('progress_template_activity_id', $ids[0])->sole()->target_date->toDateString();
-        $this->assertSame('2027-01-15', $originalDate);
 
-        $input = $this->phasedInput([$ids, [$ids[5], $ids[6]]]);
-        $input['phases'][0]['activities'][$ids[0]] = '2027-11-30'; // diabaikan: pindaan tarikh melalui Pinda Jadual
-        $this->service()->updateStructure($project, $this->secondary, $input);
+        $this->service()->updateStructure($project, $this->secondary, $this->phasedInput([$ids, [$ids[5], $ids[6]]]));
 
         $project->refresh()->load('phases.activities');
         $this->assertTrue($project->is_phased);
         $this->assertCount(2, $project->phases);
-        $this->assertSame($originalDate, $project->phases[0]->activities->firstWhere('progress_template_activity_id', $ids[0])->target_date->toDateString());
-        $this->assertSame('2027-06-15', $project->phases[1]->activities->firstWhere('progress_template_activity_id', $ids[5])->target_date->toDateString());
+        $this->assertCount(10, $project->phases[0]->activities);
+        $this->assertSame([$ids[5], $ids[6]], $project->phases[1]->activities->pluck('progress_template_activity_id')->sort()->values()->all());
         $this->assertSame(0, ProjectScheduleChange::count());
 
         // Kembali kepada Tidak Berfasa: fasa 2 di-soft delete (rekod kekal)
@@ -396,14 +363,8 @@ class ProjectMonitoringTest extends TestCase
     {
         $application = $this->approvedApplication();
         $project = $this->service()->start($application, $this->primary, $this->singlePhaseInput($application));
-        $activity = $project->activities()->orderBy('sequence')->first();
-        $oldTarget = $activity->target_date->toDateString();
 
-        $input = [
-            'planned_start_date' => self::START,
-            'planned_end_date' => '2028-03-31',
-            'activities' => [$activity->uuid => '2027-02-28'],
-        ];
+        $input = ['planned_start_date' => self::START, 'planned_end_date' => '2028-03-31'];
 
         $this->assertValidationError(fn () => $this->service()->amendSchedule($project, $this->primary, $input, ''), 'justification');
         $this->assertValidationError(fn () => $this->service()->amendSchedule($project, $this->primary, ['planned_start_date' => self::START, 'planned_end_date' => self::END], 'Tiada perubahan'), 'schedule');
@@ -411,21 +372,18 @@ class ProjectMonitoringTest extends TestCase
 
         $count = $this->service()->amendSchedule($project, $this->secondary, $input, 'Pembekal memohon lanjutan masa.');
 
-        $this->assertSame(2, $count);
+        $this->assertSame(1, $count);
         $this->assertSame('2028-03-31', $project->fresh()->planned_end_date->toDateString());
-        $this->assertSame('2027-02-28', $activity->fresh()->target_date->toDateString());
 
         $changes = ProjectScheduleChange::orderBy('id')->get();
-        $this->assertCount(2, $changes);
-        $this->assertSame(1, $changes->pluck('batch_uuid')->unique()->count());
+        $this->assertCount(1, $changes);
         $this->assertSame([ScheduleField::PlannedEndDate, self::END, '2028-03-31'], [$changes[0]->field, $changes[0]->old_value->toDateString(), $changes[0]->new_value->toDateString()]);
-        $this->assertSame([ScheduleField::TargetDate, $activity->id, $oldTarget, '2027-02-28'], [$changes[1]->field, $changes[1]->project_progress_activity_id, $changes[1]->old_value->toDateString(), $changes[1]->new_value->toDateString()]);
         $this->assertSame($this->secondary->id, $changes[0]->changed_by);
         $this->assertSame('Pembekal memohon lanjutan masa.', $changes[0]->justification);
 
         // Pindaan kedua tidak menimpa sejarah terdahulu
         $this->service()->amendSchedule($project, $this->primary, ['planned_start_date' => self::START, 'planned_end_date' => '2028-06-30'], 'Lanjutan kedua.');
-        $this->assertSame(3, ProjectScheduleChange::count());
+        $this->assertSame(2, ProjectScheduleChange::count());
         $this->assertSame('2028-03-31', ProjectScheduleChange::orderBy('id')->first()->new_value->toDateString());
 
         // Append-only
@@ -433,16 +391,14 @@ class ProjectMonitoringTest extends TestCase
         $this->assertThrows(fn () => $changes[0]->delete(), LogicException::class);
     }
 
-    public function test_schedule_amendment_rejects_target_dates_outside_project_period(): void
+    public function test_schedule_amendment_rejects_end_before_start(): void
     {
         $application = $this->approvedApplication();
         $project = $this->service()->start($application, $this->primary, $this->singlePhaseInput($application));
-        $last = $project->activities()->orderByDesc('sequence')->first();
 
-        // Memendekkan tempoh projek sehingga tarikh sasaran sedia ada berada di luar tempoh
         $this->assertValidationError(
-            fn () => $this->service()->amendSchedule($project, $this->primary, ['planned_start_date' => self::START, 'planned_end_date' => '2027-03-31'], 'Pendekkan tempoh'),
-            "activities.{$last->uuid}",
+            fn () => $this->service()->amendSchedule($project, $this->primary, ['planned_start_date' => self::START, 'planned_end_date' => '2026-12-01'], 'Tarikh terbalik'),
+            'planned_end_date',
         );
         $this->assertSame(self::END, $project->fresh()->planned_end_date->toDateString());
     }
@@ -551,13 +507,11 @@ class ProjectMonitoringTest extends TestCase
         $this->actingAs($this->primary)->get(route('projects.index'))->assertSee($application->reference_number)->assertSee('Mulakan Pemantauan');
         $this->actingAs($this->colleague)->get(route('projects.start', $application->uuid))->assertForbidden();
 
+        // KP2 (K12): Tarikh Mula / Tamat Projek sahaja
         $component = Livewire::actingAs($this->primary)->test(ProjectSetup::class, ['application' => $application->uuid])
+            ->assertDontSee('Tarikh Sasaran')
             ->set('plannedStartDate', self::START)
             ->set('plannedEndDate', self::END);
-
-        foreach ($this->singlePhaseInput($application)['phases'][0]['activities'] as $id => $date) {
-            $component->set("phases.0.activities.{$id}.target_date", $date);
-        }
 
         $project = null;
         $component->call('save')->assertHasNoErrors();
@@ -567,19 +521,18 @@ class ProjectMonitoringTest extends TestCase
 
         $this->actingAs($this->primary)->get(route('application.view', $application->uuid))->assertSee('Lihat Pemantauan Projek');
 
-        // Pinda Jadual melalui skrin: justifikasi wajib
-        $activity = $project->activities()->orderBy('sequence')->first();
+        // Pinda Jadual (Tempoh Projek) melalui skrin: justifikasi wajib apabila tarikh sedia ada diubah
         Livewire::actingAs($this->primary)->test(ShowProject::class, ['uuid' => $project->uuid])
             ->call('openScheduleModal')
-            ->set("targetDates.{$activity->uuid}", '2027-01-31')
+            ->set('plannedEndDate', '2028-01-31')
             ->call('saveSchedule')
             ->assertHasErrors('justification')
-            ->set('justification', 'Mesyuarat kickoff dianjakkan.')
+            ->set('justification', 'Tempoh pelaksanaan dilanjutkan.')
             ->call('saveSchedule')
             ->assertHasNoErrors()
-            ->assertSee('Mesyuarat kickoff dianjakkan.');
+            ->assertSee('Tempoh pelaksanaan dilanjutkan.');
 
-        $this->assertSame('2027-01-31', $activity->fresh()->target_date->toDateString());
+        $this->assertSame('2028-01-31', $project->fresh()->planned_end_date->toDateString());
     }
 
     public function test_phased_setup_screen_validates_through_service(): void
@@ -593,16 +546,16 @@ class ProjectMonitoringTest extends TestCase
             ->set('plannedStartDate', self::START)
             ->set('plannedEndDate', self::END)
             ->call('save')
-            // Fasa 1 bermula dengan semua aktiviti dipilih (tarikh sasaran pilihan); Fasa 2 kosong.
+            // Fasa 1 bermula dengan semua aktiviti dipilih; Fasa 2 kosong.
             ->assertHasErrors(['phases.1.activities'])
-            ->assertHasNoErrors("phases.0.activities.{$ids[0]}")
             ->set("phases.1.activities.{$ids[5]}.selected", true)
-            ->set("phases.1.activities.{$ids[5]}.target_date", '2028-05-01')   // di luar tempoh projek
             ->call('save')
-            ->assertHasNoErrors('phases.1.activities')
-            ->assertHasErrors("phases.1.activities.{$ids[5]}");
+            ->assertHasNoErrors();
 
-        $this->assertSame(0, Project::count());
+        // KP2 (K12): tiada tarikh sasaran; projek berfasa dicipta dengan aktiviti yang dipilih
+        $project = Project::sole();
+        $this->assertTrue($project->is_phased);
+        $this->assertSame(11, $project->activities()->count());
     }
 
     // --- PEMBANTU ---

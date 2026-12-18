@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Enums\ActivityKind;
+use App\Enums\ProgressUpdateType;
 use App\Enums\ProjectActivityStatus;
+use App\Enums\ProjectSource;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -94,6 +96,36 @@ class ProjectProgressActivity extends Model implements Auditable
     }
 
     /**
+     * Dokumen sokongan wajib sebelum Tanda Siap?
+     * - Snapshot templat (requires_document), kecuali
+     * - KP2 (K19): Penyediaan Dokumen Tender / Sebut Harga dan Proses Perolehan — tarikh dilaksanakan sahaja; dan
+     * - KP2 (K20): pembetulan tarikh aktiviti yang ditanda siap dalam SPPICT v1 (dokumen pilihan).
+     */
+    public function documentRequired(): bool
+    {
+        if (! $this->requires_document || ($this->kind?->isDocumentExempt() ?? false)) {
+            return false;
+        }
+
+        return ! $this->isLegacyCorrection();
+    }
+
+    /**
+     * KP2 (K20): aktiviti projek SPPICT v1 yang ditanda siap semasa import (v1), kemudian dibatalkan tanda siap
+     * untuk membetulkan tarikh — rekod sejarah pertamanya ialah Batal Tanda Siap (tiada Tanda Siap v2 sebelumnya).
+     */
+    public function isLegacyCorrection(): bool
+    {
+        if ($this->project?->source !== ProjectSource::V1) {
+            return false;
+        }
+
+        $first = ProjectProgressUpdate::where('project_progress_activity_id', $this->id)->orderBy('id')->value('change_type');
+
+        return ($first instanceof ProgressUpdateType ? $first : ProgressUpdateType::tryFrom((string) $first)) === ProgressUpdateType::Uncompleted;
+    }
+
+    /**
      * KP1 (K11): maklumat tambahan untuk paparan, [label => nilai diformat].
      *
      * @return array<string, string>
@@ -118,12 +150,8 @@ class ProjectProgressActivity extends Model implements Auditable
     {
         $date ??= today();
 
-        if ($this->is_completed) {
-            return ProjectActivityStatus::Completed;
-        }
-
-        return $this->target_date !== null && $this->target_date->lt($date->copy()->startOfDay())
-            ? ProjectActivityStatus::Late
-            : ProjectActivityStatus::Pending;
+        // KP2 (K12): tiada tarikh sasaran aktiviti, jadi tiada status "Lewat" bagi aktiviti (kelewatan diukur pada
+        // peringkat projek melalui varians, K13).
+        return $this->is_completed ? ProjectActivityStatus::Completed : ProjectActivityStatus::Pending;
     }
 }
