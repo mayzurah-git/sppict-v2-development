@@ -40,6 +40,8 @@ class MeetingForm extends Component
     public string $venue = '';
     public string $is_active = '1';
     public string $submission_closes_at = '';
+    public string $progress_update_opens_at = '';   // KP2 (K14): Tarikh Buka Kemaskini Kemajuan Projek
+
     public string $progress_update_deadline = '';
     public $minutes = null;
     public string $agenda = '';
@@ -57,6 +59,9 @@ class MeetingForm extends Component
         $this->ensureUrusSetia();
 
         if (! $uuid) {
+            // Tarikh buka kemas kini kemajuan: lalai = tarikh mesyuarat diwujudkan (hari ini); Urus Setia boleh ubah.
+            $this->progress_update_opens_at = today()->format('Y-m-d');
+
             return;
         }
 
@@ -71,6 +76,7 @@ class MeetingForm extends Component
         $this->venue = $meeting->venue ?? '';
         $this->is_active = $meeting->is_active ? '1' : '0';
         $this->submission_closes_at = $meeting->submission_closes_at?->format('Y-m-d') ?? '';
+        $this->progress_update_opens_at = ($meeting->progress_update_opens_at ?? $meeting->created_at)?->format('Y-m-d') ?? '';
         $this->progress_update_deadline = $meeting->progress_update_deadline?->format('Y-m-d') ?? '';
         $this->agenda = $meeting->agenda ?? '';
     }
@@ -180,6 +186,7 @@ class MeetingForm extends Component
                     'is_active' => $isActive,
                     'submission_opens_at' => $opensAt,
                     'submission_closes_at' => $this->submission_closes_at,
+                    'progress_update_opens_at' => $this->progress_update_opens_at,
                     'progress_update_deadline' => $this->progress_update_deadline,
                     'agenda' => $agenda,
                 ]);
@@ -244,6 +251,8 @@ class MeetingForm extends Component
                 ['required', 'date_format:Y-m-d', 'before:meeting_date'],
                 $meeting->exists ? [] : ['after_or_equal:today'],
             ),
+            // KP2 (K14): tempoh kemas kini kemajuan = Tarikh Buka hingga Tarikh Status Kemaskini (tutup)
+            'progress_update_opens_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:progress_update_deadline'],
             'progress_update_deadline' => ['required', 'date_format:Y-m-d'],
             'minutes' => [
                 $needsMinutes ? 'required' : 'nullable',
@@ -271,6 +280,7 @@ class MeetingForm extends Component
             'date_format' => 'Format :attribute tidak sah.',
             'submission_closes_at.before' => 'Tarikh Tutup Permohonan Projek mesti sebelum Tarikh Mesyuarat.',
             'submission_closes_at.after_or_equal' => 'Tarikh Tutup Permohonan Projek tidak boleh lebih awal daripada hari ini.',
+            'progress_update_opens_at.before_or_equal' => 'Tarikh Buka Kemaskini Kemajuan Projek tidak boleh selepas Tarikh Status Kemaskini Kemajuan Projek.',
             'exists' => ':attribute yang dipilih tidak sah atau tidak aktif.',
         ];
     }
@@ -286,6 +296,7 @@ class MeetingForm extends Component
             'venue' => 'Tempat',
             'is_active' => 'Status Mesyuarat',
             'submission_closes_at' => 'Tarikh Tutup Permohonan Projek',
+            'progress_update_opens_at' => 'Tarikh Buka Kemaskini Kemajuan Projek',
             'progress_update_deadline' => 'Tarikh Status Kemaskini Kemajuan Projek',
             'minutes' => 'Minit Mesyuarat Terdahulu',
             'agenda' => 'Agenda Mesyuarat',

@@ -33,6 +33,7 @@
             <h2 class="text-xl font-black text-slate-800 mt-2">{{ $application?->title ?? '-' }}</h2>
             <dl class="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-xs">
                 <div class="flex gap-1"><dt class="text-slate-400">Jabatan/Agensi:</dt><dd class="font-semibold text-slate-700">{{ $project->agency ? $project->agency->name . ' (' . $project->agency->code . ')' : '-' }}</dd></div>
+                <div class="flex gap-1"><dt class="text-slate-400">Lulus JTICT:</dt><dd class="font-semibold text-slate-700 tabular-nums">{{ $application?->latestJtictDecision?->decision_date?->format('d/m/Y') ?? '-' }}</dd></div>
                 <div class="flex gap-1"><dt class="text-slate-400">Pegawai Utama:</dt><dd class="font-semibold text-slate-700">{{ $application?->primaryOfficer?->name ?? '-' }}</dd></div>
                 <div class="flex gap-1"><dt class="text-slate-400">Pegawai Kedua:</dt><dd class="font-semibold text-slate-700">{{ $application?->secondaryOfficer?->name ?? '-' }}</dd></div>
             </dl>
@@ -61,7 +62,32 @@
         </div>
     @elseif ($this->legacyScheduleIncomplete)
         <div class="p-4 bg-sky-50 border border-sky-200 text-sky-900 text-xs rounded-xl">
-            <span class="font-bold">Jadual belum lengkap.</span> Tetapkan Tarikh Mula / Tamat Projek dan tarikh sasaran bagi aktiviti yang belum siap melalui <span class="font-bold">Pinda Jadual</span>. Aktiviti yang telah siap dalam SPPICT v1 akan menggunakan tarikh siap v1 sebagai tarikh sasaran. Sehingga jadual lengkap, kemajuan dirancang tidak dikira dan projek tidak dikira lewat.
+            <span class="font-bold">Tempoh Projek belum ditetapkan.</span> Tetapkan Tarikh Mula / Tamat Projek melalui <span class="font-bold">Pinda Jadual</span>. Sehingga ditetapkan, kemajuan dirancang tidak dikira dan projek tidak dikira lewat.
+        </div>
+    @endif
+
+    {{-- KP2 (K14, K15, K18): tempoh kemas kini kemajuan (projek Dalam Pelaksanaan) --}}
+    @if ($project->status === \App\Enums\ProjectStatus::InProgress)
+        @php
+            $window = $this->updateWindow;
+        @endphp
+        <div @class(['p-4 border text-xs rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-3',
+            'bg-emerald-50 border-emerald-200 text-emerald-900' => $window['open'],
+            'bg-slate-50 border-slate-200 text-slate-700' => ! $window['open']])>
+            <p>
+                @if ($window['meeting'])
+                    <span class="font-bold">Tempoh kemas kini kemajuan dibuka</span> ({{ $window['meeting']->label() }}): {{ $window['meeting']->progress_update_opens_at->format('d/m/Y') }} – {{ $window['meeting']->progress_update_deadline->format('d/m/Y') }}. Tanda Siap dan tarikh dilaksanakan boleh direkod.
+                @elseif ($window['special'])
+                    <span class="font-bold">Kemas kini kemajuan dibuka secara khas</span> oleh Urus Setia sehingga {{ $window['special']->open_until->format('d/m/Y') }}. Catatan: {{ $window['special']->remarks }}
+                @else
+                    <span class="font-bold">Tempoh kemas kini kemajuan ditutup.</span> Tanda Siap aktiviti hanya boleh dibuat semasa tempoh kemas kini yang dibuka oleh Urus Setia{{ $window['next'] ? ', iaitu ' . $window['next']->progress_update_opens_at->format('d/m/Y') . ' – ' . $window['next']->progress_update_deadline->format('d/m/Y') . ' (' . $window['next']->label() . ')' : '' }}. Dokumen sokongan masih boleh dimuat naik.
+                @endif
+            </p>
+            @can('openProgressUpdate', $project)
+                @unless ($window['meeting'])
+                    <button type="button" wire:click="openUpdateModal" class="shrink-0 px-3 py-1.5 bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-50 text-xs font-bold rounded-lg transition">{{ $window['special'] ? 'Lanjutkan Pembukaan Khas' : 'Buka Kemas Kini Khas' }}</button>
+                @endunless
+            @endcan
         </div>
     @endif
 
@@ -88,7 +114,12 @@
         <dl class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 text-xs">
             <div><dt class="text-slate-400">Templat Pemberat</dt><dd class="font-semibold text-slate-800">{{ $project->progressTemplate ? 'Templat ' . $project->progressTemplate->code . ' – ' . $project->progressTemplate->name . ' (v' . $project->progressTemplate->version . ')' : '-' }}</dd></div>
             <div><dt class="text-slate-400">Jenis Projek</dt><dd class="font-semibold text-slate-800">{{ $project->is_phased ? 'Berfasa (' . $project->phases->count() . ' fasa)' : 'Tidak Berfasa' }}</dd></div>
-            <div><dt class="text-slate-400">Tempoh Projek</dt><dd class="font-semibold text-slate-800 tabular-nums">{{ $project->planned_start_date?->format('d/m/Y') ?? '-' }} – {{ $project->planned_end_date?->format('d/m/Y') ?? '-' }}</dd></div>
+            <div>
+                <dt class="text-slate-400">Tempoh Projek</dt>
+                <dd class="font-semibold text-slate-800 tabular-nums">{{ $project->planned_start_date?->format('d/m/Y') ?? '-' }} – {{ $project->planned_end_date?->format('d/m/Y') ?? '-' }}</dd>
+                {{-- KP1 (K1, K6): selepas SST, Tempoh Projek = Tarikh SST hingga Tarikh Tamat Kontrak --}}
+                <dd class="text-[11px] text-slate-500">{{ $project->hasSst() ? 'Tarikh SST hingga Tarikh Tamat Kontrak' : 'Anggaran, sehingga SST ditanda siap' }}</dd>
+            </div>
             <div><dt class="text-slate-400">Lulus JTICT</dt><dd class="font-semibold text-slate-800 tabular-nums">{{ $application?->latestJtictDecision?->decision_date?->format('d/m/Y') ?? '-' }}</dd></div>
             <div>
                 <dt class="text-slate-400">Kelulusan JPICT</dt>
@@ -105,13 +136,46 @@
                 </dd>
             </div>
             <div><dt class="text-slate-400">Dimulakan oleh</dt><dd class="font-semibold text-slate-800">{{ $project->starter?->name ?? ($project->isLegacy() ? 'SPPICT v1' : '-') }}{{ $project->started_at ? ', ' . $project->started_at->format('d/m/Y') : '' }}</dd></div>
-            {{-- BP3: maklumat SST daripada SPPICT v1 --}}
-            @if ($project->isLegacy())
-                <div><dt class="text-slate-400">Syarikat (SST v1)</dt><dd class="font-semibold text-slate-800">{{ $project->contractor_name ?: '-' }}</dd></div>
-                <div><dt class="text-slate-400">Nilai Kontrak (SST v1)</dt><dd class="font-semibold text-slate-800 tabular-nums">{{ $project->actual_cost !== null ? 'RM ' . number_format((float) $project->actual_cost, 2) : '-' }}</dd></div>
-                <div><dt class="text-slate-400">Tempoh Kontrak (SST v1)</dt><dd class="font-semibold text-slate-800 tabular-nums">{{ $project->start_date?->format('d/m/Y') ?? '-' }} – {{ $project->end_date?->format('d/m/Y') ?? '-' }}</dd></div>
-            @endif
         </dl>
+
+        {{-- KP1 (K4): Maklumat Kontrak (direkod semasa Tanda Siap SST; rekod v1 daripada SST v1) --}}
+        @php
+            $contractActivity = $project->phases->flatMap(fn ($phase) => $phase->activities)
+                ->first(fn ($activity) => $activity->kind === \App\Enums\ActivityKind::ContractDocument && $activity->is_completed);
+            $hasContract = $project->hasSst() || filled($project->contractor_name) || $project->end_date !== null;
+        @endphp
+        <div class="mt-4 pt-4 border-t border-slate-100">
+            <h4 class="text-xs font-bold text-slate-700">Maklumat Kontrak{{ $project->isLegacy() ? ' (SST v1)' : '' }}</h4>
+            @if ($hasContract)
+                <dl class="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 text-xs">
+                    <div><dt class="text-slate-400">Tarikh SST</dt><dd class="font-semibold text-slate-800 tabular-nums">{{ $project->sst_date?->format('d/m/Y') ?? '-' }}</dd></div>
+                    <div><dt class="text-slate-400">Nama Syarikat</dt><dd class="font-semibold text-slate-800">{{ $project->contractor_name ?: '-' }}</dd></div>
+                    <div><dt class="text-slate-400">Nilai Kontrak</dt><dd class="font-semibold text-slate-800 tabular-nums">{{ $project->actual_cost !== null ? 'RM ' . number_format((float) $project->actual_cost, 2) : '-' }}</dd></div>
+                    <div>
+                        <dt class="text-slate-400">Tempoh Kontrak</dt>
+                        <dd class="font-semibold text-slate-800 tabular-nums">{{ $project->start_date?->format('d/m/Y') ?? '-' }} – {{ $project->end_date?->format('d/m/Y') ?? '-' }}</dd>
+                        @if ($duration = $project->contractDurationLabel())
+                            <dd class="text-[11px] text-slate-500">{{ $duration }}</dd>
+                        @endif
+                    </div>
+                    <div><dt class="text-slate-400">No. Rujukan SST / Kontrak</dt><dd class="font-semibold text-slate-800">{{ $project->contract_reference ?: '-' }}</dd></div>
+                    @if ($contractActivity)
+                        <div>
+                            <dt class="text-slate-400">Tarikh Tandatangan Kontrak</dt>
+                            <dd class="font-semibold text-slate-800 tabular-nums">{{ $contractActivity->actual_completion_date?->format('d/m/Y') ?? '-' }}</dd>
+                            @foreach ($contractActivity->detailLines() as $label => $value)
+                                <dd class="text-[11px] text-slate-500">{{ $label }}: {{ $value }}</dd>
+                            @endforeach
+                        </div>
+                    @endif
+                </dl>
+                @if ($project->contract_recorded_at)
+                    <p class="mt-2 text-[11px] text-slate-500">Direkod oleh {{ $project->contractRecorder?->name ?? '-' }}, {{ $project->contract_recorded_at->format('d/m/Y h:i A') }}</p>
+                @endif
+            @else
+                <p class="mt-1 text-xs text-slate-500">Maklumat kontrak akan direkodkan semasa aktiviti <span class="font-semibold">Surat Setuju Terima (SST)</span> ditanda siap.</p>
+            @endif
+        </div>
 
         @if ($project->isLegacy() && filled($project->legacy_notes))
             <div class="mt-4 p-3 bg-purple-50/60 border border-purple-100 rounded-xl text-xs">
@@ -258,8 +322,7 @@
                             <th scope="col" class="p-3">Aktiviti</th>
                             <th scope="col" class="p-3 text-right">Pemberat (%)</th>
                             <th scope="col" class="p-3">Dokumen Wajib</th>
-                            <th scope="col" class="p-3">Tarikh Sasaran</th>
-                            <th scope="col" class="p-3">Tarikh Sebenar Siap</th>
+                            <th scope="col" class="p-3">Tarikh Dilaksanakan</th>
                             <th scope="col" class="p-3">Status</th>
                             @if ($canManage)<th scope="col" class="p-3"><span class="sr-only">Tindakan</span></th>@endif
                         </tr>
@@ -272,18 +335,26 @@
                             @endphp
                             <tr wire:key="aktiviti-{{ $activity->id }}">
                                 <td class="p-3 tabular-nums text-slate-500">{{ $activity->sequence }}</td>
-                                <td class="p-3 font-semibold text-slate-800">{{ $activity->name }}</td>
+                                <td class="p-3 font-semibold text-slate-800">
+                                    {{ $activity->name }}
+                                    @if ($activity->isPreSst())
+                                        <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600" title="Sebelum Tempoh Projek (pra-SST)">Pra-SST</span>
+                                    @endif
+                                    @foreach ($activity->detailLines() as $label => $value)
+                                        <span class="block text-[11px] font-normal text-slate-500">{{ $label }}: {{ $value }}</span>
+                                    @endforeach
+                                </td>
                                 <td class="p-3 text-right tabular-nums">{{ number_format((float) $activity->weight, 2) }}</td>
                                 <td class="p-3 text-slate-600">
-                                    {{ $activity->requires_document ? ($activity->document_label ?? 'Ya') : '-' }}
+                                    @php $docRequired = $activity->documentRequired(); @endphp
+                                    {{ $docRequired ? ($activity->document_label ?? 'Ya') : 'Tidak wajib' }}
                                     @foreach ($documents as $document)
                                         <a href="{{ route('projects.attachments.show', [$project->uuid, $document->uuid]) }}" target="_blank" rel="noopener" class="block mt-0.5 text-[11px] font-semibold text-sky-800 hover:underline break-all">📄 {{ $document->file_name }}</a>
                                     @endforeach
-                                    @if ($activity->requires_document && $documents->isEmpty())
+                                    @if ($docRequired && $documents->isEmpty())
                                         <span class="block mt-0.5 text-[11px] text-amber-700">Belum dimuat naik</span>
                                     @endif
                                 </td>
-                                <td class="p-3 tabular-nums">{{ $activity->target_date?->format('d/m/Y') ?? '-' }}</td>
                                 <td class="p-3 tabular-nums">
                                     {{ $activity->actual_completion_date?->format('d/m/Y') ?? '-' }}
                                     @if ($activity->completion_date_estimated)
@@ -428,47 +499,32 @@
     @if ($showScheduleModal)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
             <div class="bg-white rounded-2xl shadow-xl w-full max-w-3xl p-6 space-y-4 max-h-[90vh] overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="tajuk-pinda-jadual">
-                <h3 id="tajuk-pinda-jadual" class="text-base font-bold text-slate-800 border-b pb-2">{{ $this->legacyScheduleIncomplete ? 'Lengkapkan Jadual Projek (SPPICT v1)' : 'Pinda Jadual Projek' }}</h3>
-                <p class="text-[11px] text-slate-500">Pindaan tidak memerlukan kelulusan Urus Setia. Setiap tarikh yang berubah direkodkan dalam sejarah bersama justifikasi; jadual terdahulu tidak dipadam.</p>
-                @if ($project->isLegacy())
-                    <p class="text-[11px] text-purple-800">Aktiviti yang telah siap dalam SPPICT v1 dan dibiarkan kosong akan menggunakan tarikh siap v1 sebagai tarikh sasaran.</p>
-                @endif
+                <h3 id="tajuk-pinda-jadual" class="text-base font-bold text-slate-800 border-b pb-2">{{ $this->legacyScheduleIncomplete ? 'Tetapkan Tempoh Projek (SPPICT v1)' : 'Pinda Tempoh Projek' }}</h3>
+                {{-- KP2 (K12, K13): tiada tarikh sasaran aktiviti; kemajuan dirancang ikut masa dalam Tempoh Projek --}}
+                <p class="text-[11px] text-slate-500">Kemajuan dirancang dikira mengikut peratus masa yang telah berlalu dalam Tempoh Projek. Pindaan tidak memerlukan kelulusan Urus Setia; setiap tarikh yang berubah direkodkan dalam sejarah bersama justifikasi.</p>
                 @error('schedule') <div class="p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl">{{ $message }}</div> @enderror
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label for="pinda-mula" class="block text-xs font-bold text-slate-700">Tarikh Mula Projek</label>
-                        <input id="pinda-mula" type="date" wire:model="plannedStartDate" class="mt-1 {{ $inputClass }}">
+                        <label for="pinda-mula" class="block text-xs font-bold text-slate-700">Tarikh Mula Projek{{ $project->hasSst() ? ' (Tarikh SST)' : ' (anggaran)' }}</label>
+                        <input id="pinda-mula" type="date" wire:model="plannedStartDate" @disabled($project->hasSst()) class="mt-1 {{ $inputClass }} disabled:bg-slate-100 disabled:text-slate-500">
+                        @if ($project->hasSst())
+                            <span class="text-[11px] text-slate-500 block mt-1">Ditetapkan oleh Tarikh SST dan tidak boleh dipinda.</span>
+                        @endif
                         @error('planned_start_date') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
                     </div>
                     <div>
-                        <label for="pinda-tamat" class="block text-xs font-bold text-slate-700">Tarikh Tamat Projek</label>
+                        <label for="pinda-tamat" class="block text-xs font-bold text-slate-700">Tarikh Tamat Projek{{ $project->hasSst() ? ' (Tarikh Tamat Kontrak)' : ' (anggaran)' }}</label>
                         <input id="pinda-tamat" type="date" wire:model="plannedEndDate" class="mt-1 {{ $inputClass }}">
+                        @if ($project->hasSst())
+                            <span class="text-[11px] text-slate-500 block mt-1">Pindaan ialah lanjutan masa (EOT) dan turut mengemas kini Tarikh Tamat Kontrak.</span>
+                        @endif
                         @error('planned_end_date') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
                     </div>
                 </div>
 
-                @foreach ($project->phases as $phase)
-                    <div class="space-y-2">
-                        <p class="text-xs font-bold text-slate-700">{{ $project->is_phased ? 'Fasa ' . $phase->phase_number . ($phase->name ? ' – ' . $phase->name : '') : 'Tarikh Sasaran Aktiviti' }}</p>
-                        @foreach ($phase->activities as $activity)
-                            <div wire:key="pinda-{{ $activity->uuid }}" class="grid grid-cols-1 sm:grid-cols-[1fr_12rem] gap-2 items-center">
-                                <label for="pinda-{{ $activity->uuid }}" class="text-xs text-slate-700">{{ $activity->sequence }}. {{ $activity->name }}
-                                    @if ($project->isLegacy() && $activity->is_completed && $activity->actual_completion_date)
-                                        <span class="block text-[10px] text-purple-700">Siap (v1): {{ $activity->actual_completion_date->format('d/m/Y') }}</span>
-                                    @endif
-                                </label>
-                                <div>
-                                    <input id="pinda-{{ $activity->uuid }}" type="date" wire:model="targetDates.{{ $activity->uuid }}" class="{{ $inputClass }}">
-                                    @error("activities.{$activity->uuid}") <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
-                                </div>
-                            </div>
-                        @endforeach
-                    </div>
-                @endforeach
-
                 <div>
-                    <label for="justifikasi" class="block text-xs font-bold text-slate-700">Justifikasi Pindaan <span class="text-red-600">*</span></label>
+                    <label for="justifikasi" class="block text-xs font-bold text-slate-700">Justifikasi Pindaan <span class="font-normal text-slate-500">(wajib jika tarikh yang telah ditetapkan diubah)</span></label>
                     <textarea id="justifikasi" wire:model="justification" rows="3" maxlength="2000" class="mt-1 {{ $inputClass }}" placeholder="Contoh: Penghantaran perkakasan ditangguhkan oleh pembekal selama dua minggu."></textarea>
                     @error('justification') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
                 </div>
@@ -476,6 +532,30 @@
                 <div class="flex justify-end gap-2 pt-2 border-t">
                     <button type="button" wire:click="closeModals" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">Batal</button>
                     <button type="button" wire:click="saveSchedule" wire:loading.attr="disabled" wire:target="saveSchedule" class="px-4 py-2 bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold rounded-xl transition disabled:opacity-50">Simpan Pindaan</button>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- KP2 (K18) Modal: pembukaan khas kemas kini kemajuan (Urus Setia) --}}
+    @if ($showOpenUpdateModal)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+            <div class="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4" role="dialog" aria-modal="true" aria-labelledby="tajuk-buka-khas">
+                <h3 id="tajuk-buka-khas" class="text-base font-bold text-slate-800 border-b pb-2">Buka Kemas Kini Kemajuan (Khas)</h3>
+                <p class="text-[11px] text-slate-500">Pegawai projek boleh merekod Tanda Siap / Batal Tanda Siap bagi projek ini sehingga tarikh yang ditetapkan, walaupun tempoh kemas kini mesyuarat ditutup. Direkodkan bersama catatan.</p>
+                <div>
+                    <label for="buka-hingga" class="block text-xs font-bold text-slate-700">Dibuka Sehingga <span class="text-red-600">*</span></label>
+                    <input id="buka-hingga" type="date" wire:model="openUntil" min="{{ today()->toDateString() }}" max="{{ today()->addDays(\App\Services\ProgressUpdateWindow::MAX_SPECIAL_DAYS)->toDateString() }}" class="mt-1 {{ $inputClass }}">
+                    @error('openUntil') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
+                </div>
+                <div>
+                    <label for="buka-catatan" class="block text-xs font-bold text-slate-700">Catatan <span class="text-red-600">*</span></label>
+                    <textarea id="buka-catatan" wire:model="openRemarks" rows="3" maxlength="2000" class="mt-1 {{ $inputClass }}" placeholder="Contoh: Pembetulan tarikh SST atas permintaan pegawai."></textarea>
+                    @error('openRemarks') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
+                </div>
+                <div class="flex justify-end gap-2 pt-2 border-t">
+                    <button type="button" wire:click="closeModals" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">Batal</button>
+                    <button type="button" wire:click="saveUpdateOpening" wire:loading.attr="disabled" wire:target="saveUpdateOpening" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl transition disabled:opacity-50">Buka Kemas Kini</button>
                 </div>
             </div>
         </div>
@@ -491,11 +571,15 @@
                 <div class="border-b pb-2">
                     <h3 id="tajuk-aktiviti" class="text-base font-bold text-slate-800">{{ $selected->name }}</h3>
                     <p class="text-[11px] text-slate-500">
-                        {{ $project->is_phased ? 'Fasa ' . $selected->phase?->phase_number . ' · ' : '' }}Pemberat {{ number_format((float) $selected->weight, 2) }}% · Tarikh sasaran {{ $selected->target_date?->format('d/m/Y') ?? '-' }}
+                        {{ $project->is_phased ? 'Fasa ' . $selected->phase?->phase_number . ' · ' : '' }}Pemberat {{ number_format((float) $selected->weight, 2) }}%
                     </p>
                 </div>
 
                 @error('activity') <div class="p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl">{{ $message }}</div> @enderror
+                {{-- KP2 (K15): Tanda Siap / Batal Tanda Siap hanya dalam tempoh kemas kini; dokumen masih boleh dimuat naik --}}
+                @unless ($this->updateWindow['open'])
+                    <div class="p-3 bg-slate-50 border border-slate-200 text-slate-700 text-xs rounded-xl">Tempoh kemas kini kemajuan ditutup. Dokumen sokongan boleh dimuat naik, tetapi Tanda Siap dan Batal Tanda Siap hanya boleh dibuat semasa tempoh kemas kini yang dibuka oleh Urus Setia.</div>
+                @endunless
                 @if (session()->has('modal_message'))
                     <div class="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold rounded-xl">{{ session('modal_message') }}</div>
                 @endif
@@ -504,8 +588,10 @@
                 <div class="space-y-2">
                     <p class="text-xs font-bold text-slate-700">
                         Dokumen Sokongan
-                        @if ($selected->requires_document)
+                        @if ($selected->documentRequired())
                             <span class="font-normal text-slate-500">· wajib: {{ $selected->document_label ?? 'Dokumen sokongan' }}</span>
+                        @elseif ($selected->requires_document && $selected->isLegacyCorrection())
+                            <span class="font-normal text-slate-500">· tidak wajib (pembetulan tarikh aktiviti SPPICT v1)</span>
                         @else
                             <span class="font-normal text-slate-500">· tidak wajib</span>
                         @endif
@@ -532,7 +618,17 @@
 
                 <div class="border-t pt-4 space-y-3">
                     @if ($selected->is_completed)
-                        <p class="text-xs text-slate-700">Aktiviti ini telah ditanda <span class="font-bold text-emerald-800">Siap</span> pada <span class="font-bold tabular-nums">{{ $selected->actual_completion_date?->format('d/m/Y') }}</span>. Untuk membetulkan tarikh, batalkan tanda siap dan tanda semula.</p>
+                        <p class="text-xs text-slate-700">Aktiviti ini telah ditanda <span class="font-bold text-emerald-800">Siap</span> pada <span class="font-bold tabular-nums">{{ $selected->actual_completion_date?->format('d/m/Y') }}</span>. Untuk membetulkan tarikh atau maklumat aktiviti, batalkan tanda siap dan tanda semula.</p>
+                        @if ($selected->detailLines() !== [])
+                            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                                @foreach ($selected->detailLines() as $label => $value)
+                                    <div><dt class="text-slate-500">{{ $label }}</dt><dd class="font-semibold text-slate-800">{{ $value }}</dd></div>
+                                @endforeach
+                            </dl>
+                        @endif
+                        @if ($selected->isSst() && $project->hasSst())
+                            <p class="text-[11px] text-amber-800">Membatalkan tanda siap SST akan mengembalikan Tempoh Projek kepada anggaran sehingga SST ditanda siap semula. Maklumat kontrak dikekalkan.</p>
+                        @endif
                         <div>
                             <label for="catatan-aktiviti" class="block text-xs font-bold text-slate-700">Catatan Pembatalan <span class="text-red-600">*</span></label>
                             <textarea id="catatan-aktiviti" wire:model="activityRemarks" rows="2" maxlength="2000" class="mt-1 {{ $inputClass }}" placeholder="Contoh: Tarikh siap tersilap; dokumen SST belum ditandatangani."></textarea>
@@ -542,11 +638,59 @@
                         @error('document') <div class="p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold rounded-xl">{{ $message }}</div> @enderror
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <label for="tarikh-siap" class="block text-xs font-bold text-slate-700">Tarikh Sebenar Siap <span class="text-red-600">*</span></label>
+                                <label for="tarikh-siap" class="block text-xs font-bold text-slate-700">Tarikh Dilaksanakan <span class="text-red-600">*</span></label>
                                 <input id="tarikh-siap" type="date" wire:model="completionDate" max="{{ today()->toDateString() }}" class="mt-1 {{ $inputClass }}">
                                 @error('completionDate') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
                             </div>
+                            {{-- KP1 (K11): maklumat tambahan pilihan --}}
+                            @foreach ($selected->kind?->detailFields() ?? [] as $key => [$label, $type])
+                                <div wire:key="butiran-{{ $key }}">
+                                    <label for="butiran-{{ $key }}" class="block text-xs font-bold text-slate-700">{{ $label }} <span class="font-normal text-slate-500">(pilihan)</span></label>
+                                    @if ($type === 'date')
+                                        <input id="butiran-{{ $key }}" type="date" wire:model="activityDetails.{{ $key }}" max="{{ today()->toDateString() }}" class="mt-1 {{ $inputClass }}">
+                                    @else
+                                        <input id="butiran-{{ $key }}" type="text" wire:model="activityDetails.{{ $key }}" maxlength="255" class="mt-1 {{ $inputClass }}">
+                                    @endif
+                                    @error("details.{$key}") <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
+                                </div>
+                            @endforeach
                         </div>
+
+                        {{-- KP1 (K4, K5): Maklumat Kontrak semasa Tanda Siap SST; Tempoh Projek = Tarikh SST hingga Tarikh Tamat Kontrak --}}
+                        @if ($this->requiresContract)
+                            <fieldset class="p-3 rounded-xl border border-sky-200 bg-sky-50/50 space-y-3">
+                                <legend class="px-1 text-xs font-bold text-sky-900">Maklumat Kontrak</legend>
+                                <p class="text-[11px] text-slate-600">Tarikh Dilaksanakan di atas ialah <span class="font-bold">Tarikh SST</span>. Selepas disimpan, Tempoh Projek bermula dari Tarikh SST hingga Tarikh Tamat Kontrak.</p>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label for="kontrak-mula" class="block text-xs font-bold text-slate-700">Tarikh Mula Kontrak <span class="text-red-600">*</span></label>
+                                        <input id="kontrak-mula" type="date" wire:model="contract.contract_start_date" class="mt-1 {{ $inputClass }}">
+                                        @error('contract.contract_start_date') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div>
+                                        <label for="kontrak-tamat" class="block text-xs font-bold text-slate-700">Tarikh Tamat Kontrak <span class="text-red-600">*</span></label>
+                                        <input id="kontrak-tamat" type="date" wire:model="contract.contract_end_date" class="mt-1 {{ $inputClass }}">
+                                        @error('contract.contract_end_date') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div class="sm:col-span-2">
+                                        <label for="kontrak-syarikat" class="block text-xs font-bold text-slate-700">Nama Syarikat <span class="text-red-600">*</span></label>
+                                        <input id="kontrak-syarikat" type="text" wire:model="contract.contractor_name" maxlength="255" class="mt-1 {{ $inputClass }}">
+                                        @error('contract.contractor_name') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div>
+                                        <label for="kontrak-nilai" class="block text-xs font-bold text-slate-700">Nilai Kontrak (RM) <span class="text-red-600">*</span></label>
+                                        <input id="kontrak-nilai" type="number" min="0" step="0.01" wire:model="contract.contract_value" class="mt-1 {{ $inputClass }}">
+                                        @error('contract.contract_value') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
+                                    </div>
+                                    <div>
+                                        <label for="kontrak-rujukan" class="block text-xs font-bold text-slate-700">No. Rujukan SST / Kontrak <span class="font-normal text-slate-500">(pilihan)</span></label>
+                                        <input id="kontrak-rujukan" type="text" wire:model="contract.contract_reference" maxlength="100" class="mt-1 {{ $inputClass }}">
+                                        @error('contract.contract_reference') <span class="text-red-600 text-xs block mt-1">{{ $message }}</span> @enderror
+                                    </div>
+                                </div>
+                            </fieldset>
+                        @endif
+
                         <div>
                             <label for="catatan-siap" class="block text-xs font-bold text-slate-700">Catatan (pilihan)</label>
                             <textarea id="catatan-siap" wire:model="activityRemarks" rows="2" maxlength="2000" class="mt-1 {{ $inputClass }}"></textarea>
@@ -561,9 +705,9 @@
                 <div class="flex justify-end gap-2 pt-2 border-t">
                     <button type="button" wire:click="closeModals" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">Tutup</button>
                     @if ($selected->is_completed)
-                        <button type="button" wire:click="uncompleteActivity" wire:loading.attr="disabled" wire:target="uncompleteActivity" class="px-4 py-2 bg-red-700 hover:bg-red-800 text-white text-xs font-bold rounded-xl transition disabled:opacity-50">Batal Tanda Siap</button>
+                        <button type="button" wire:click="uncompleteActivity" wire:loading.attr="disabled" wire:target="uncompleteActivity" @disabled(! $this->updateWindow['open']) class="px-4 py-2 bg-red-700 hover:bg-red-800 text-white text-xs font-bold rounded-xl transition disabled:opacity-50 disabled:cursor-not-allowed">Batal Tanda Siap</button>
                     @else
-                        <button type="button" wire:click="completeActivity" wire:loading.attr="disabled" wire:target="completeActivity" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl transition disabled:opacity-50">Tanda Siap</button>
+                        <button type="button" wire:click="completeActivity" wire:loading.attr="disabled" wire:target="completeActivity" @disabled(! $this->updateWindow['open']) class="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl transition disabled:opacity-50 disabled:cursor-not-allowed">Tanda Siap</button>
                     @endif
                 </div>
             </div>

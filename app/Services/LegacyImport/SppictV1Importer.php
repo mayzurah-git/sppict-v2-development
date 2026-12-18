@@ -2,6 +2,7 @@
 
 namespace App\Services\LegacyImport;
 
+use App\Enums\ActivityKind;
 use App\Enums\ApplicationDecision as Decision;
 use App\Enums\ApplicationStatus;
 use App\Enums\DecisionStage;
@@ -485,8 +486,10 @@ class SppictV1Importer
             'actual_cost' => $sst && (float) $sst->kos_projek > 0 ? $sst->kos_projek : null,
             'start_date' => $sst ? $this->date($sst->tarikh_mula_projek) : null,
             'end_date' => $sst ? $this->date($sst->tarikh_tamat_projek) : null,
-            // Projek masih berjalan: tarikh SST sebagai cadangan awal Tarikh Mula / Tamat (pegawai v2 meminda).
-            'planned_start_date' => $status === ProjectStatus::InProgress && $sst ? $this->date($sst->tarikh_mula_projek) : null,
+            // KP1 (K10): Tarikh SST v1; Tempoh Projek bagi projek masih berjalan = Tarikh SST hingga Tarikh Tamat
+            // Kontrak (K1, K6). Tanpa Tarikh SST, tarikh mula kontrak menjadi cadangan awal (pegawai v2 meminda).
+            'sst_date' => $sst ? $this->date($sst->tarikh_sst) : null,
+            'planned_start_date' => $status === ProjectStatus::InProgress && $sst ? ($this->date($sst->tarikh_sst) ?? $this->date($sst->tarikh_mula_projek)) : null,
             'planned_end_date' => $status === ProjectStatus::InProgress && $sst ? $this->date($sst->tarikh_tamat_projek) : null,
             'started_at' => $progress ? ($this->dateTime($progress->date_create) ?? $application->created_at) : null,
             'jpict_approved_at' => $jpict ? $this->date($jpict->tarikh_kelulusan) : null,
@@ -561,6 +564,7 @@ class SppictV1Importer
 
         $phase = ProjectPhase::create(['project_id' => $project->id, 'phase_number' => 1]);
         $anyCompleted = false;
+        $extraDetails = $this->legacyActivityDetails($kemajuanId); // KP1 (K11)
 
         foreach ($template->activities as $activity) {
             $mapped = collect($this->indicators)->filter(fn ($m) => $m['template'] === $templateCode && $m['sequence'] === $activity->sequence)->keys()->all();
@@ -597,12 +601,20 @@ class SppictV1Importer
                 $notes[] = 'UAT (SPPICT v1, tanpa PAT): ' . ($uatDate ? Carbon::parse($uatDate)->format('d/m/Y') : 'ditanda siap');
             }
 
+            $kind = $activity->kind ?? ActivityKind::fromName($activity->name);
+            $activityDetails = $kind ? ($extraDetails[$kind->value] ?? []) : [];
+            if ($kind) {
+                unset($extraDetails[$kind->value]);
+            }
+
             ProjectProgressActivity::create([
                 'project_id' => $project->id,
                 'project_phase_id' => $phase->id,
                 'progress_template_activity_id' => $activity->id,
                 'sequence' => $activity->sequence,
                 'name' => $activity->name,
+                'kind' => $kind,                                   // KP1
+                'details' => $activityDetails !== [] ? $activityDetails : null, // KP1 (K11)
                 'weight' => $activity->weight,
                 'requires_document' => $activity->requires_document,
                 'document_label' => $activity->document_label,
@@ -615,15 +627,11 @@ class SppictV1Importer
             $this->report->count('aktiviti', 1);
         }
 
-        // Butiran tambahan v1 tanpa medan v2
-        foreach ([
-            ['indikator_latihan', 'tempat_latihan', 'Tempat latihan'],
-            ['indikator_dokumen_kontrak', 'tarikh_duti_setem', 'Tarikh duti setem'],
-            ['indikator_perolehan', 'tarikh_mula_iklan', 'Tarikh mula iklan'],
-        ] as [$table, $column, $label]) {
-            $value = $this->v1->table($table)->where('id_kemajuan_projek', $kemajuanId)->value($column);
-            if (filled($value) && $value !== '0000-00-00') {
-                $notes[] = $label . ' (SPPICT v1): ' . (preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $value) ? Carbon::parse($value)->format('d/m/Y') : LegacyText::line($value));
+        // KP1 (K11): butiran tambahan v1 tanpa aktiviti sepadan dalam templat kekal sebagai catatan.
+        foreach ($extraDetails as $kindValue => $values) {
+            foreach ($values as $key => $value) {
+                [$label, $type] = ActivityKind::from($kindValue)->detailFields()[$key];
+                $notes[] = $label . ' (SPPICT v1): ' . ($type === 'date' ? Carbon::parse($value)->format('d/m/Y') : $value);
             }
         }
 
@@ -632,6 +640,42 @@ class SppictV1Importer
         }
 
         return [$notes, $latest];
+    }
+
+    /**
+     * KP1 (K11): maklumat tambahan aktiviti daripada jadual indikator v1, dikumpul ikut jenis aktiviti v2.
+     *
+     * @return array<string, array<string, string>>  [ActivityKind value => [kunci => nilai]]
+     */
+    public function legacyActivityDetails(int $kemajuanId): array
+    {
+        $sources = [
+            [ActivityKind::Procurement, 'indikator_perolehan', 'tarikh_mula_iklan', 'advert_start_date'],
+            [ActivityKind::Procurement, 'indikator_perolehan', 'tarikh_tutup_iklan', 'advert_end_date'],
+            [ActivityKind::ContractDocument, 'indikator_dokumen_kontrak', 'tarikh_duti_setem', 'stamp_duty_date'],
+            [ActivityKind::Training, 'indikator_latihan', 'tempat_latihan', 'training_venue'],
+        ];
+
+        $details = [];
+        foreach ($sources as [$kind, $table, $column, $key]) {
+            $value = $this->v1->table($table)->where('id_kemajuan_projek', $kemajuanId)->value($column);
+            if (! filled($value) || $value === '0000-00-00') {
+                continue;
+            }
+
+            $type = $kind->detailFields()[$key][1];
+            $details[$kind->value][$key] = $type === 'date' ? ($this->date($value) ?? null) : mb_substr(LegacyText::line($value), 0, 255);
+        }
+
+        return array_filter(array_map(fn ($values) => array_filter($values), $details));
+    }
+
+    /** KP1 (K10): Tarikh SST v1 (indikator_sst terkini). */
+    public function legacySstDate(int $kemajuanId): ?string
+    {
+        $sst = $this->v1->table('indikator_sst')->where('id_kemajuan_projek', $kemajuanId)->orderByDesc('id_indikator_sst')->first();
+
+        return $sst ? $this->date($sst->tarikh_sst) : null;
     }
 
     // --- DATA RUJUKAN ---

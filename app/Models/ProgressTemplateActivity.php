@@ -21,12 +21,14 @@ class ProgressTemplateActivity extends Model implements Auditable
         'progress_template_id',
         'sequence',
         'name',
+        'kind',   // KP1: App\Enums\ActivityKind
         'weight',
         'requires_document',
         'document_label',
     ];
 
     protected $casts = [
+        'kind' => \App\Enums\ActivityKind::class,
         'sequence' => 'integer',
         'weight' => 'decimal:2',
         'requires_document' => 'boolean',

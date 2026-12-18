@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\ActivityKind;
 use App\Enums\ProjectStatus;
 use App\Enums\ScheduleField;
 use App\Models\Application;
@@ -172,49 +173,21 @@ class ProjectMonitoringService
             }
 
             $justification = trim((string) $justification);
-            if ($justification === '') {
-                throw ValidationException::withMessages(['justification' => 'Justifikasi pindaan jadual wajib diisi.']);
-            }
             if (mb_strlen($justification) > 2000) {
                 throw ValidationException::withMessages(['justification' => 'Justifikasi tidak boleh melebihi 2000 aksara.']);
             }
 
             $start = $this->date($input['planned_start_date'] ?? null);
             $end = $this->date($input['planned_end_date'] ?? null);
+
+            // KP1 (K1, K6, K9): selepas SST, Tarikh Mula Projek dikunci pada Tarikh SST; pindaan Tarikh Tamat ialah
+            // lanjutan masa (EOT) dan turut mengemas kini Tarikh Tamat Kontrak.
+            if ($locked->hasSst()) {
+                $start = $locked->sst_date->copy()->startOfDay();
+            }
             $this->validateProjectDates($start, $end);
 
-            $activities = $locked->activities()->get();
-            $targets = $input['activities'] ?? [];
-            $errors = [];
-            $newTargets = [];
-
-            foreach ($activities as $activity) {
-                $value = array_key_exists($activity->uuid, $targets) ? $targets[$activity->uuid] : $activity->target_date?->toDateString();
-                $date = $this->date($value);
-                $key = "activities.{$activity->uuid}";
-
-                // BP3 (BP0 §F.3): projek SPPICT v1 — aktiviti yang telah siap tanpa tarikh sasaran menggunakan
-                // tarikh siap v1 sebagai tarikh sasaran, dan tidak tertakluk kepada tempoh projek (contoh aktiviti
-                // perolehan sebelum tarikh SST).
-                if ($date === null && $locked->isLegacy() && $activity->is_completed && $activity->actual_completion_date) {
-                    $newTargets[$activity->id] = $activity->actual_completion_date->copy()->startOfDay();
-
-                    continue;
-                }
-
-                if ($date === null) {
-                    $errors[$key] = "Tarikh sasaran bagi \"{$activity->name}\" wajib diisi.";
-                } elseif ($date->lt($start) || $date->gt($end)) {
-                    $errors[$key] = "Tarikh sasaran bagi \"{$activity->name}\" mesti dalam tempoh projek.";
-                }
-
-                $newTargets[$activity->id] = $date;
-            }
-
-            if ($errors !== []) {
-                throw ValidationException::withMessages($errors);
-            }
-
+            // KP2 (K12): tiada tarikh sasaran aktiviti; Pinda Jadual hanya meminda Tempoh Projek.
             $changes = [];
             foreach ([
                 [ScheduleField::PlannedStartDate, 'planned_start_date', $start],
@@ -225,33 +198,43 @@ class ProjectMonitoringService
                 }
             }
 
-            foreach ($activities as $activity) {
-                if (! $this->sameDate($activity->target_date, $newTargets[$activity->id])) {
-                    $changes[] = [ScheduleField::TargetDate, $activity, $activity->target_date, $newTargets[$activity->id]];
-                }
-            }
-
             if ($changes === []) {
                 throw ValidationException::withMessages(['schedule' => 'Tiada perubahan tarikh untuk disimpan.']);
             }
 
+            // I.3: penetapan kali pertama (kosong kepada tarikh) bukan pindaan — tiada justifikasi dan tidak direkod
+            // dalam sejarah. Justifikasi wajib hanya apabila tarikh yang telah ditetapkan diubah.
+            $isAmendment = fn (array $change) => $change[2] !== null;
+            if ($justification === '' && collect($changes)->contains($isAmendment)) {
+                throw ValidationException::withMessages(['justification' => 'Justifikasi pindaan jadual wajib diisi apabila tarikh yang telah ditetapkan diubah.']);
+            }
+
             $batch = (string) Str::uuid();
 
-            foreach ($changes as [$field, $activity, $old, $new]) {
-                ProjectScheduleChange::create([
-                    'batch_uuid' => $batch,
-                    'project_id' => $locked->id,
-                    'project_progress_activity_id' => $activity?->id,
-                    'field' => $field,
-                    'old_value' => $old,
-                    'new_value' => $new,
-                    'justification' => $justification,
-                    'changed_by' => $actor->id,
-                ]);
+            foreach ($changes as $change) {
+                [$field, $activity, $old, $new] = $change;
+
+                if ($isAmendment($change)) {
+                    ProjectScheduleChange::create([
+                        'batch_uuid' => $batch,
+                        'project_id' => $locked->id,
+                        'project_progress_activity_id' => $activity?->id,
+                        'field' => $field,
+                        'old_value' => $old,
+                        'new_value' => $new,
+                        'justification' => $justification,
+                        'changed_by' => $actor->id,
+                    ]);
+                }
 
                 $activity
                     ? $activity->update(['target_date' => $new])
                     : $locked->update([$field === ScheduleField::PlannedStartDate ? 'planned_start_date' : 'planned_end_date' => $new]);
+
+                // KP1 (K9): lanjutan masa selepas SST — Tarikh Tamat Kontrak mengikut Tarikh Tamat Projek.
+                if ($field === ScheduleField::PlannedEndDate && $locked->hasSst()) {
+                    $locked->update(['end_date' => $new]);
+                }
             }
 
             return count($changes);
@@ -361,10 +344,9 @@ class ProjectMonitoringService
 
         if (! $isPhased) {
             // Tidak Berfasa: satu fasa mengandungi semua aktiviti templat (L.2).
-            $dates = $phasesInput[0]['activities'] ?? [];
             $phasesInput = [[
                 'name' => null,
-                'activities' => $templateActivities->mapWithKeys(fn ($activity, $id) => [$id => $dates[$id] ?? null])->all(),
+                'activities' => $templateActivities->mapWithKeys(fn ($activity, $id) => [$id => true])->all(),
             ]];
         } elseif (count($phasesInput) < 2 || count($phasesInput) > Project::MAX_PHASES) {
             throw ValidationException::withMessages(['phases' => 'Projek Berfasa mesti mempunyai antara 2 hingga ' . Project::MAX_PHASES . ' fasa.']);
@@ -391,18 +373,9 @@ class ProjectMonitoringService
                     continue;
                 }
 
+                // KP2 (K12): tiada tarikh sasaran aktiviti. Aktiviti sedia ada mengekalkan nilai lamanya (tidak digunakan).
                 $current = $existing[$number . ':' . $source->id] ?? null;
-                // Aktiviti sedia ada mengekalkan tarikh sasarannya (pindaan melalui Pinda Jadual).
-                $date = $current ? $current->target_date : $this->date($value);
-                $key = "phases.{$index}.activities.{$source->id}";
-
-                if ($date === null) {
-                    $errors[$key] = "Tarikh sasaran \"{$source->name}\" (Fasa {$number}) wajib diisi.";
-                } elseif ($date->lt($start) || $date->gt($end)) {
-                    $errors[$key] = "Tarikh sasaran \"{$source->name}\" (Fasa {$number}) mesti dalam tempoh projek.";
-                }
-
-                $activities[$source->id] = $date;
+                $activities[$source->id] = $current?->target_date;
             }
 
             if ($activities === [] && ! isset($errors["phases.{$index}.activities"])) {
@@ -450,6 +423,7 @@ class ProjectMonitoringService
                         'project_id' => $project->id,
                         'sequence' => $source->sequence,
                         'name' => $source->name,
+                        'kind' => $source->kind ?? \App\Enums\ActivityKind::fromName($source->name), // KP1
                         'weight' => $source->weight,
                         'requires_document' => $source->requires_document,
                         'document_label' => $source->document_label,

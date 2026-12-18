@@ -57,6 +57,12 @@ class Project extends Model implements Auditable
         'jpict_reference',
         'jpict_recorded_by',
         'jpict_recorded_at',
+        // KP1: Tarikh SST dan maklumat kontrak (start_date / end_date = Tarikh Mula / Tamat Kontrak,
+        // contractor_name = Nama Syarikat, actual_cost = Nilai Kontrak)
+        'sst_date',
+        'contract_reference',
+        'contract_recorded_at',
+        'contract_recorded_by',
     ];
 
     /** I.1: projek dengan jumlah kos sekurang-kurangnya nilai ini memerlukan kelulusan muktamad JPICT (AGENTS.md §3). */
@@ -93,7 +99,58 @@ class Project extends Model implements Auditable
         'closed_at' => 'datetime',
         'jpict_approved_at' => 'date',
         'jpict_recorded_at' => 'datetime',
+        'sst_date' => 'date',
+        'contract_recorded_at' => 'datetime',
     ];
+
+    /**
+     * KP1 (K1, K6): Tempoh Projek ditetapkan oleh SST — Tarikh Mula = Tarikh SST, Tarikh Tamat = Tarikh Tamat Kontrak.
+     * Sebelum SST, Tarikh Mula / Tamat Projek ialah anggaran pegawai.
+     */
+    public function hasSst(): bool
+    {
+        return $this->sst_date !== null;
+    }
+
+    /**
+     * KP1 (K7): bulan pertama Laporan Bulanan = bulan Mulakan Pemantauan (supaya kemajuan pra-SST turut dilaporkan).
+     * Rekod SPPICT v1: bulan rekod dipindahkan ke v2 (tiada laporan tertunggak bagi tempoh dalam v1).
+     */
+    public function reportingStartDate(): ?\Carbon\CarbonInterface
+    {
+        $start = $this->isLegacy() ? $this->created_at : $this->started_at;
+
+        return ($start ?? $this->planned_start_date)?->copy()->startOfMonth();
+    }
+
+    /** KP2 (K18): sejarah pembukaan khas kemas kini kemajuan, terkini dahulu. */
+    public function updateOpenings()
+    {
+        return $this->hasMany(ProjectUpdateOpening::class)->latest('id');
+    }
+
+    public function contractRecorder()
+    {
+        return $this->belongsTo(User::class, 'contract_recorded_by');
+    }
+
+    /** KP1: tempoh kontrak dalam perkataan, dikira daripada Tarikh Mula / Tamat Kontrak (contoh "3 tahun"). */
+    public function contractDurationLabel(): ?string
+    {
+        if ($this->start_date === null || $this->end_date === null || $this->end_date->lt($this->start_date)) {
+            return null;
+        }
+
+        $months = (int) round($this->start_date->floatDiffInMonths($this->end_date));
+        if ($months < 1) {
+            return ($this->start_date->diffInDays($this->end_date) + 1) . ' hari';
+        }
+
+        $years = intdiv($months, 12);
+        $rest = $months % 12;
+
+        return trim(($years ? "{$years} tahun " : '') . ($rest ? "{$rest} bulan" : ''));
+    }
 
     // SP5: Project::updateStatusIndicator() lama telah dibuang. Lampu (status_indicator) kini diisi oleh
     // App\Services\ProgressCalculator::refresh() berdasarkan varians (keputusan I.5).

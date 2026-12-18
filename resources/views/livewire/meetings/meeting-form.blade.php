@@ -129,8 +129,13 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <x-form.date-picker size="lg" label="Tarikh tutup permohonan projek" wire:model.live="submission_closes_at" :min-date="$meeting ? null : today()->toDateString()"
                             :hint="$meeting ? 'Mesti sebelum tarikh mesyuarat.' : 'Mesti sebelum tarikh mesyuarat dan tidak lebih awal daripada hari ini.'" :error="$errors->first('submission_closes_at')" required />
+                    </div>
+                    {{-- KP2 (K14): tempoh kemas kini kemajuan projek (Tanda Siap aktiviti hanya dalam tempoh ini) --}}
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <x-form.date-picker size="lg" label="Tarikh buka kemaskini kemajuan projek" wire:model.live="progress_update_opens_at"
+                            hint="Lalai: tarikh mesyuarat diwujudkan. Boleh diubah jika perlu. Mulai tarikh ini pegawai projek boleh merekod Tanda Siap." :error="$errors->first('progress_update_opens_at')" required />
                         <x-form.date-picker size="lg" label="Tarikh status kemaskini kemajuan projek" wire:model.live="progress_update_deadline"
-                            hint="Tarikh akhir pegawai projek mengemaskini status kemajuan." :error="$errors->first('progress_update_deadline')" required />
+                            hint="Tarikh akhir (tutup) pegawai projek mengemaskini status kemajuan." :error="$errors->first('progress_update_deadline')" required />
                     </div>
                 </div>
             </section>

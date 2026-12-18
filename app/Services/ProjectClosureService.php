@@ -55,7 +55,7 @@ class ProjectClosureService
      */
     public function missingReportCount(Project $project): int
     {
-        $start = ($project->planned_start_date ?? $project->started_at)?->copy()->startOfMonth();
+        $start = $project->reportingStartDate(); // KP1 (K7): dari bulan Mulakan Pemantauan
         if ($start === null) {
             return 0;
         }

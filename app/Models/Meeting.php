@@ -38,6 +38,7 @@ class Meeting extends Model implements Auditable
         'is_active',
         'submission_opens_at',
         'submission_closes_at',
+        'progress_update_opens_at',   // KP2 (K14): Tarikh Buka Kemaskini Kemajuan Projek
         'progress_update_deadline',
         'agenda',
         'notified_at',
@@ -50,6 +51,7 @@ class Meeting extends Model implements Auditable
         'meeting_date' => 'date',
         'submission_opens_at' => 'date',
         'submission_closes_at' => 'date',
+        'progress_update_opens_at' => 'date',
         'progress_update_deadline' => 'date',
         'is_active' => 'boolean',
         'notified_at' => 'datetime',

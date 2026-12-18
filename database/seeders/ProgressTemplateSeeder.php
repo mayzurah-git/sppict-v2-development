@@ -137,6 +137,7 @@ class ProgressTemplateSeeder extends Seeder
             $progressTemplate->activities()->create([
                 'sequence' => $index + 1,
                 'name' => $name,
+                'kind' => \App\Enums\ActivityKind::fromName($name), // KP1
                 'weight' => $weight,
                 'requires_document' => $documentLabel !== null,
                 'document_label' => $documentLabel,
